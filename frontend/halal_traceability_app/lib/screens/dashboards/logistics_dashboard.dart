@@ -206,8 +206,8 @@ class _LogisticsDashboardState extends State<LogisticsDashboard> {
     if (batchId == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content:
-              Text('This shipment preview is not linked to a batch detail yet.'),
+          content: Text(
+              'This shipment preview is not linked to a batch detail yet.'),
         ),
       );
       return;
@@ -749,123 +749,23 @@ class _LogisticsDashboardState extends State<LogisticsDashboard> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Live tracking banner
           StaggeredListItem(
             index: 0,
-            child: Container(
-              height: 180,
-              width: double.infinity,
-              decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  colors: [
-                    Color(0xFF0D47A1),
-                    Color(0xFF1565C0),
-                    Color(0xFF42A5F5)
-                  ],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                ),
-                borderRadius: BorderRadius.circular(24),
-                boxShadow: [
-                  BoxShadow(
-                    color: const Color(0xFF1565C0).withValues(alpha: 0.3),
-                    blurRadius: 20,
-                    offset: const Offset(0, 8),
-                  ),
-                ],
-              ),
-              child: Stack(
-                children: [
-                  // Decorative circles
-                  Positioned(
-                    right: -30,
-                    top: -30,
-                    child: Container(
-                      width: 120,
-                      height: 120,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: Colors.white.withValues(alpha: 0.08),
-                      ),
-                    ),
-                  ),
-                  Positioned(
-                    right: 30,
-                    bottom: -20,
-                    child: Container(
-                      width: 80,
-                      height: 80,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: Colors.white.withValues(alpha: 0.05),
-                      ),
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Row(
-                          children: [
-                            PulseWidget(
-                              child: Container(
-                                padding: const EdgeInsets.all(10),
-                                decoration: BoxDecoration(
-                                  color: Colors.white.withValues(alpha: 0.2),
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                                child: const Icon(Icons.gps_fixed_rounded,
-                                    color: Colors.white, size: 24),
-                              ),
-                            ),
-                            const SizedBox(width: 14),
-                            const Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text("Live GPS Tracking",
-                                    style: TextStyle(
-                                        color: Colors.white,
-                                        fontWeight: FontWeight.w700,
-                                        fontSize: 18)),
-                                Text("Real-time location monitoring",
-                                    style: TextStyle(
-                                        color: Colors.white70, fontSize: 12)),
-                              ],
-                            ),
-                          ],
-                        ),
-                        const Spacer(),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 12, vertical: 6),
-                          decoration: BoxDecoration(
-                            color: Colors.greenAccent.withValues(alpha: 0.2),
-                            borderRadius: BorderRadius.circular(20),
-                            border: Border.all(
-                                color:
-                                    Colors.greenAccent.withValues(alpha: 0.5)),
-                          ),
-                          child: const Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(Icons.circle,
-                                  color: Colors.greenAccent, size: 8),
-                              SizedBox(width: 6),
-                              Text("Signal Active",
-                                  style: TextStyle(
-                                      color: Colors.greenAccent,
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w600)),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
+            child: WorkspaceHero(
+              eyebrow: "Logistics workspace",
+              title: "Route command",
+              subtitle:
+                  "${_assignedShipments.length} assigned shipments are ready for checkpoint and incident updates.",
+              statusLabel: "Routes synced",
+              actionLabel: "Scan checkpoint",
+              icon: Icons.local_shipping_rounded,
+              actionIcon: Icons.qr_code_scanner_rounded,
+              colors: const [
+                Color(0xFF082F6B),
+                Color(0xFF0D47A1),
+                Color(0xFF1976D2),
+              ],
+              onAction: () => setState(() => _selectedIndex = 1),
             ),
           ),
           const SizedBox(height: 20),
@@ -936,7 +836,8 @@ class _LogisticsDashboardState extends State<LogisticsDashboard> {
                               const SizedBox(width: 12),
                               Text(route['truckId'],
                                   style: const TextStyle(
-                                      fontWeight: FontWeight.w700, fontSize: 16)),
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 16)),
                             ]),
                             Container(
                               padding: const EdgeInsets.symmetric(
@@ -998,7 +899,8 @@ class _LogisticsDashboardState extends State<LogisticsDashboard> {
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
                             Text(
-                              route['batch_id_raw']?.toString() ?? 'Batch detail',
+                              route['batch_id_raw']?.toString() ??
+                                  'Batch detail',
                               style: TextStyle(
                                 fontWeight: FontWeight.w600,
                                 color: routeActionColor,
@@ -1131,6 +1033,29 @@ class _LogisticsDashboardState extends State<LogisticsDashboard> {
                 ],
               ),
             ),
+          const SizedBox(height: 18),
+          const OperationalChecklistCard(
+            title: "Checkpoint workflow",
+            subtitle: "Each confirmed scan becomes part of the audit trail.",
+            accentColor: Color(0xFF1565C0),
+            items: [
+              (
+                icon: Icons.qr_code_scanner_rounded,
+                label: "Scan assigned batch",
+                detail: "The signed QR identifies the shipment record."
+              ),
+              (
+                icon: Icons.thermostat_rounded,
+                label: "Record delivery condition",
+                detail: "Capture temperature, GPS location and optional notes."
+              ),
+              (
+                icon: Icons.draw_rounded,
+                label: "Confirm handover",
+                detail: "Receiver signature completes the checkpoint evidence."
+              ),
+            ],
+          ),
           const SizedBox(height: 25),
           if (_scannedBatchId != null) ...[
             const SectionTitle(
@@ -1223,53 +1148,92 @@ class _LogisticsDashboardState extends State<LogisticsDashboard> {
   }
 
   Widget _buildIncidentsView() {
-    return Padding(
-      padding: const EdgeInsets.all(24),
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(20),
       child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Container(
-            padding: const EdgeInsets.all(24),
-            decoration: BoxDecoration(
-              color: Colors.orange.withValues(alpha: 0.1),
-              borderRadius: BorderRadius.circular(30),
+          const ReportWorkspaceCard(
+            title: "Incident response",
+            subtitle:
+                "Escalate delivery risks with enough context for admin review and audit follow-up.",
+            accentColor: Color(0xFFEF5350),
+            icon: Icons.warning_amber_rounded,
+            includes: [
+              "Delay",
+              "Temperature breach",
+              "Seal issue",
+              "Vehicle problem",
+            ],
+          ),
+          const SizedBox(height: 18),
+          const OperationalChecklistCard(
+            title: "Create an actionable report",
+            subtitle:
+                "Clear incident details help the response team act faster.",
+            accentColor: Color(0xFFEF5350),
+            items: [
+              (
+                icon: Icons.inventory_2_rounded,
+                label: "Identify the batch",
+                detail:
+                    "Use the affected shipment ID from your assigned routes."
+              ),
+              (
+                icon: Icons.location_on_rounded,
+                label: "Record location and issue",
+                detail: "Explain what happened and where it was observed."
+              ),
+              (
+                icon: Icons.notification_important_rounded,
+                label: "Submit for review",
+                detail: "The incident appears in the admin monitoring workflow."
+              ),
+            ],
+          ),
+          const SizedBox(height: 18),
+          GlassCard(
+            padding: const EdgeInsets.all(18),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text("Response actions",
+                    style:
+                        TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+                const SizedBox(height: 6),
+                Text(
+                  "Use the incident form for traceable operational issues. Call emergency services only for immediate danger.",
+                  style: TextStyle(
+                      color: Colors.grey[600], fontSize: 12, height: 1.35),
+                ),
+                const SizedBox(height: 18),
+                SizedBox(
+                  height: 54,
+                  child: ElevatedButton.icon(
+                    onPressed: _showIncidentForm,
+                    style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFFEF5350),
+                        foregroundColor: Colors.white),
+                    icon: const Icon(Icons.edit_document),
+                    label: const Text("Fill Incident Form"),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                SizedBox(
+                  height: 54,
+                  child: OutlinedButton.icon(
+                    onPressed: () => _makePhoneCall('999'),
+                    style: OutlinedButton.styleFrom(
+                        foregroundColor: const Color(0xFFEF5350),
+                        side: const BorderSide(color: Color(0xFFEF5350))),
+                    icon: const Icon(Icons.call_rounded),
+                    label: const Text("Emergency Call Center"),
+                  ),
+                ),
+              ],
             ),
-            child: Icon(Icons.warning_amber_rounded,
-                size: 64, color: Colors.orange[700]),
           ),
           const SizedBox(height: 24),
-          const Text("Report Critical Issue",
-              style: TextStyle(fontSize: 24, fontWeight: FontWeight.w700)),
-          const SizedBox(height: 8),
-          Text("Notify admins immediately about delays or spoilage.",
-              textAlign: TextAlign.center,
-              style: TextStyle(color: Colors.grey[500], fontSize: 14)),
-          const SizedBox(height: 36),
-          SizedBox(
-            width: double.infinity,
-            height: 54,
-            child: ElevatedButton.icon(
-              onPressed: () => _makePhoneCall('999'),
-              style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFFEF5350),
-                  foregroundColor: Colors.white),
-              icon: const Icon(Icons.call_rounded),
-              label: const Text("Emergency Call Center"),
-            ),
-          ),
-          const SizedBox(height: 14),
-          SizedBox(
-            width: double.infinity,
-            height: 54,
-            child: OutlinedButton.icon(
-              onPressed: _showIncidentForm,
-              style: OutlinedButton.styleFrom(
-                  foregroundColor: const Color(0xFFEF5350),
-                  side: const BorderSide(color: Color(0xFFEF5350))),
-              icon: const Icon(Icons.edit_document),
-              label: const Text("Fill Incident Form"),
-            ),
-          ),
         ],
       ),
     );
@@ -1322,7 +1286,8 @@ class LogisticsBatchDetailScreen extends StatefulWidget {
       _LogisticsBatchDetailScreenState();
 }
 
-class _LogisticsBatchDetailScreenState extends State<LogisticsBatchDetailScreen> {
+class _LogisticsBatchDetailScreenState
+    extends State<LogisticsBatchDetailScreen> {
   Map<String, dynamic>? _batchData;
   bool _isLoading = true;
   String? _errorMessage;
@@ -1456,9 +1421,8 @@ class _LogisticsBatchDetailScreenState extends State<LogisticsBatchDetailScreen>
     final latestCheckpoint = checkpoints.isNotEmpty
         ? (checkpoints.last as Map).cast<String, dynamic>()
         : null;
-    final processor =
-        (batch['processor'] as Map?)?.cast<String, dynamic>() ??
-            const <String, dynamic>{};
+    final processor = (batch['processor'] as Map?)?.cast<String, dynamic>() ??
+        const <String, dynamic>{};
     final currentHolder =
         (batch['current_holder'] as Map?)?.cast<String, dynamic>() ??
             const <String, dynamic>{};
@@ -1574,7 +1538,8 @@ class _LogisticsBatchDetailScreenState extends State<LogisticsBatchDetailScreen>
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      batch['product_type']?.toString() ?? 'Shipment in transit',
+                      batch['product_type']?.toString() ??
+                          'Shipment in transit',
                       style: TextStyle(
                         color: Colors.white.withValues(alpha: 0.88),
                         fontSize: 13,
@@ -1607,7 +1572,8 @@ class _LogisticsBatchDetailScreenState extends State<LogisticsBatchDetailScreen>
             children: [
               _buildInfoChip(Icons.location_on_rounded, destination),
               _buildInfoChip(Icons.access_time_rounded, 'ETA $eta'),
-              _buildInfoChip(Icons.thermostat_rounded, 'Latest temp $latestTemp'),
+              _buildInfoChip(
+                  Icons.thermostat_rounded, 'Latest temp $latestTemp'),
             ],
           ),
           const SizedBox(height: 18),
@@ -1931,7 +1897,8 @@ class _LogisticsBatchDetailScreenState extends State<LogisticsBatchDetailScreen>
       final previous = routePoints[i - 1];
       final current = routePoints[i];
       meters += distance(
-        latlng.LatLng(previous.latitude as double, previous.longitude as double),
+        latlng.LatLng(
+            previous.latitude as double, previous.longitude as double),
         latlng.LatLng(current.latitude as double, current.longitude as double),
       );
     }
@@ -1940,7 +1907,8 @@ class _LogisticsBatchDetailScreenState extends State<LogisticsBatchDetailScreen>
   }
 
   Widget _buildCheckpointTile(Map<String, dynamic> checkpoint) {
-    final actionType = checkpoint['action_type']?.toString() ?? 'transit_update';
+    final actionType =
+        checkpoint['action_type']?.toString() ?? 'transit_update';
     final isAlert = _isCheckpointAlert(checkpoint);
 
     return GlassCard(
@@ -2082,7 +2050,7 @@ class _LogisticsBatchDetailScreenState extends State<LogisticsBatchDetailScreen>
 
     final temperature =
         double.tryParse(checkpoint['temperature']?.toString() ?? '');
-    return temperature != null && (temperature < 0 || temperature > 4);
+    return temperature != null && (temperature < -25 || temperature > 4);
   }
 
   IconData _timelineIconFor(String actionType) {

@@ -21,7 +21,7 @@ class Batch extends Model
         'certificate_document_path',
         'qr_code_hash', 'qr_code_payload', 'qr_generated_at', 'qr_revoked_at',
         'status', 'freshness_score', 'halal_status',
-        'driver_id', 'truck_plate', 'destination_address', 'estimated_arrival'
+        'driver_id', 'truck_plate', 'destination_address', 'estimated_arrival',
     ];
 
     protected $casts = [
@@ -68,7 +68,7 @@ class Batch extends Model
             && filled($this->certificate_authority)
             && filled($this->certificate_document_path)
             && $this->certificate_valid_until !== null
-            && !$this->certificate_valid_until->isBefore(today());
+            && ! $this->certificate_valid_until->isBefore(today());
     }
 
     public function hasActiveQr(): bool
@@ -76,5 +76,26 @@ class Batch extends Model
         return filled($this->qr_code_hash)
             && $this->qr_revoked_at === null
             && $this->status !== 'Invalid - Certificate Revoked';
+    }
+
+    public function isTemperatureAlert(float $temperature): bool
+    {
+        return $temperature < -25 || $temperature > 4;
+    }
+
+    public function getQrCodePayloadAttribute($value): ?string
+    {
+        if (filled($value)) {
+            return $value;
+        }
+
+        $batchId = $this->attributes['batch_id'] ?? null;
+        $signature = $this->attributes['qr_code_hash'] ?? null;
+
+        if (! filled($batchId) || ! filled($signature)) {
+            return null;
+        }
+
+        return "BATCH:{$batchId}|SIG:{$signature}";
     }
 }

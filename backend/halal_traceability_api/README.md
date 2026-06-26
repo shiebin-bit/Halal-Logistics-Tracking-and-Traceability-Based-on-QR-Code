@@ -12,11 +12,14 @@ This backend handles authentication, role authorization, batch lifecycle managem
 - logistics checkpoint and incident APIs
 - logistics assigned-route summaries and batch-detail data for route maps
 - logistics summary temperature formatting that ignores placeholder `0` readings in route previews
+- frozen cold-chain temperature handling that does not flag expected readings around `-18°C`
 - retailer acceptance workflow
+- retailer manifest PDF download for held inventory
 - admin approval and governance endpoints
 - Gemini-backed role assistant proxy for `processor`, `logistics`, and `retailer`
 - Brevo-compatible SMTP mail delivery through Laravel Mailer
 - public batch listing and detail endpoints
+- legacy hash-only QR records normalized into scanner-compatible signed payloads
 - manifest PDF generation
 
 ## Stack
@@ -69,6 +72,8 @@ Current verification status:
 
 - `php artisan test` passes
 - the affected upload tests are stabilized for this Windows-based local environment
+- authorization responses for API guests return JSON consistently
+- manifest PDF, legacy QR payload, and frozen temperature threshold behavior have regression coverage
 - the live Docker API has been re-verified after the AI assistant rollout
 
 ## Useful Composer Scripts
@@ -147,6 +152,8 @@ The backend image is protected by [.dockerignore](./.dockerignore), which exclud
 
 - Local testing uses SQLite in-memory, not MariaDB.
 - Core API flows for the FYP demo are implemented and covered by passing backend tests.
+- Frozen shipment readings such as `-18°C` are treated as valid cold-chain values rather than incidents.
+- Older batches that only contain `qr_code_hash` are exposed as `BATCH:<id>|SIG:<hash>` payloads for scanner compatibility.
 - The AI assistant is exposed through `POST /api/assistant/chat` and keeps the Gemini API key server-side in Laravel.
 - Assistant prompts are role-restricted and context-aware; they are not unrestricted natural-language database queries.
 - SMTP delivery is configured through Laravel Mailer and has been smoke-tested with Brevo.

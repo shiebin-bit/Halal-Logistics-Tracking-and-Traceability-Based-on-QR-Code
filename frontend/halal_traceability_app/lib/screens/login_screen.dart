@@ -286,7 +286,8 @@ class _LoginScreenState extends State<LoginScreen> {
     final role = (user['role'] ?? '').toString();
 
     if (role == 'logistics' && user['logistics_profile'] != null) {
-      final profile = (user['logistics_profile'] as Map).cast<String, dynamic>();
+      final profile =
+          (user['logistics_profile'] as Map).cast<String, dynamic>();
       await prefs.setString(
         'vehicle_plate',
         (profile['vehicle_plate_no'] ?? '').toString(),
@@ -299,7 +300,8 @@ class _LoginScreenState extends State<LoginScreen> {
     }
 
     if (role == 'processor' && user['processor_profile'] != null) {
-      final profile = (user['processor_profile'] as Map).cast<String, dynamic>();
+      final profile =
+          (user['processor_profile'] as Map).cast<String, dynamic>();
       await prefs.setString(
         'company_reg',
         (profile['company_reg_no'] ?? '').toString(),
@@ -313,7 +315,8 @@ class _LoginScreenState extends State<LoginScreen> {
 
     if (role == 'retailer' && user['retailer_profile'] != null) {
       final profile = (user['retailer_profile'] as Map).cast<String, dynamic>();
-      await prefs.setString('store_name', (profile['store_name'] ?? '').toString());
+      await prefs.setString(
+          'store_name', (profile['store_name'] ?? '').toString());
     }
   }
 
@@ -349,7 +352,9 @@ class _LoginScreenState extends State<LoginScreen> {
     }
 
     if (response.statusCode == 401 || response.statusCode == 403) {
-      await AuthSessionService.clearAuthSession();
+      await AuthSessionService.clearAuthSession(
+        preserveBiometricSession: false,
+      );
       await AuthSessionService.setBiometricEnabled(false);
     }
 
@@ -454,7 +459,8 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   void _showForgotPasswordDialog() {
-    final controller = TextEditingController(text: _emailController.text.trim());
+    final controller =
+        TextEditingController(text: _emailController.text.trim());
 
     showDialog<void>(
       context: context,
@@ -520,12 +526,15 @@ class _LoginScreenState extends State<LoginScreen> {
     );
   }
 
-  void _onBiometricToggle(bool value) {
+  Future<void> _onBiometricToggle(bool value) async {
     if (!_biometricAvailable) {
       _showError('Biometric authentication is not available on this device.');
       return;
     }
     setState(() => _biometricEnabled = value);
+    if (!value) {
+      await AuthSessionService.disableBiometricLogin();
+    }
   }
 
   void _showError(String message) {
@@ -791,10 +800,19 @@ class _LoginScreenState extends State<LoginScreen> {
                                 contentPadding: EdgeInsets.zero,
                                 activeThumbColor: const Color(0xFF1B5E20),
                                 title: Text(
-                                  'Enable Biometric Login',
+                                  'Use biometrics after sign in',
                                   style: TextStyle(
                                     color: Colors.grey[700],
                                     fontSize: 13,
+                                  ),
+                                ),
+                                subtitle: Text(
+                                  _biometricEnabled
+                                      ? 'Complete this login once to activate.'
+                                      : 'Unlock your saved account next time.',
+                                  style: TextStyle(
+                                    color: Colors.grey[500],
+                                    fontSize: 11,
                                   ),
                                 ),
                                 value: _biometricEnabled,
@@ -823,9 +841,9 @@ class _LoginScreenState extends State<LoginScreen> {
                                         height: 24,
                                         width: 24,
                                         child: CircularProgressIndicator(
-                                            color: Colors.white,
-                                            strokeWidth: 2,
-                                          ),
+                                          color: Colors.white,
+                                          strokeWidth: 2,
+                                        ),
                                       )
                                     : Text(
                                         _isLockedOut
@@ -843,7 +861,8 @@ class _LoginScreenState extends State<LoginScreen> {
                                 width: double.infinity,
                                 height: 48,
                                 child: OutlinedButton.icon(
-                                  onPressed: _isLoading ? null : _handleBiometricLogin,
+                                  onPressed:
+                                      _isLoading ? null : _handleBiometricLogin,
                                   icon: const Icon(Icons.fingerprint),
                                   label: const Text('LOGIN WITH BIOMETRICS'),
                                 ),

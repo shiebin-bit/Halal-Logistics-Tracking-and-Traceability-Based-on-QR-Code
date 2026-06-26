@@ -53,7 +53,7 @@ class LogisticsController extends Controller
 
     private function formatCheckpointTemperature(?Checkpoint $checkpoint): string
     {
-        if (!$checkpoint) {
+        if (! $checkpoint) {
             return 'N/A';
         }
 
@@ -80,7 +80,7 @@ class LogisticsController extends Controller
         $user = Auth::user();
         $batch = Batch::where('batch_id', $request->batch_id)->firstOrFail();
 
-        abort_if(!$batch->hasActiveQr(), 422, 'This batch is not ready for logistics tracking.');
+        abort_if(! $batch->hasActiveQr(), 422, 'This batch is not ready for logistics tracking.');
         abort_if(in_array($batch->status, ['Delivered', 'Rejected'], true), 409, 'This batch can no longer receive logistics incidents.');
 
         $this->ensureBatchBelongsToLogistics($batch, $user->id, false);
@@ -124,7 +124,7 @@ class LogisticsController extends Controller
         $user = Auth::user();
         $batch = Batch::where('batch_id', $request->batch_id)->firstOrFail();
 
-        abort_if(!$batch->hasActiveQr(), 422, 'This batch has not completed halal validation and QR generation yet.');
+        abort_if(! $batch->hasActiveQr(), 422, 'This batch has not completed halal validation and QR generation yet.');
         abort_if(in_array($batch->status, ['Delivered', 'Rejected'], true), 409, 'Delivered or rejected batches can no longer receive checkpoints.');
 
         $this->ensureBatchBelongsToLogistics($batch, $user->id, true);
@@ -144,7 +144,7 @@ class LogisticsController extends Controller
         $batch->save();
 
         $notes = trim((string) $request->notes);
-        if ($request->temperature < 0 || $request->temperature > 4) {
+        if ($batch->isTemperatureAlert((float) $request->temperature)) {
             $notes = trim('[TEMP ALERT] '.$notes);
         }
 

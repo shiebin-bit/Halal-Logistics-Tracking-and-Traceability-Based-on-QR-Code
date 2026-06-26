@@ -34,6 +34,7 @@ Instead of treating traceability as a static record, the platform captures actua
 - Brevo-backed SMTP email delivery for production-style demo mail flows
 - Retailer acceptance and rejection workflow
 - Admin approval flow for partner onboarding and certificate control
+- biometric login can be activated from the login screen after one successful sign-in
 - Dockerized backend runtime for local development and production deployment
 - GitHub Actions CI for backend tests, frontend checks, and Docker image build
 - GHCR-ready backend image publishing and VPS deployment workflow scaffolding
@@ -123,6 +124,8 @@ Implemented:
 - public batch traceability view
 - real checkpoint-based timeline rendering
 - checkpoint-based route map rendering using OpenStreetMap tiles
+- frozen-product temperature handling that avoids false alerts for normal cold-chain readings such as around `-18°C`
+- legacy hash-only QR records are normalized into signed scan payloads for scanner compatibility
 - lightweight admin reporting and certificate governance views
 - drawer-based Gemini role assistant for `processor`, `logistics`, and `retailer`
 - current-screen plus current-month AI context summaries through the backend proxy
@@ -130,7 +133,10 @@ Implemented:
 - Cloudflare Tunnel public API domain for phone/demo testing
 - hardened backend Docker image build that excludes `.env`, logs, cache, and uploaded runtime files
 - manifest PDF export
+- retailer manifest PDF access for held inventory
 - QR payload parsing across app flows
+- refreshed processor, logistics, and retailer dashboard UI for the FYP exhibition demo
+- processor inventory scrolling fix for longer demo data lists
 - Dockerized local backend stack
 - backend CI, frontend CI, backend image build, and CD scaffolding
 
@@ -230,6 +236,8 @@ Current local validation completed in this repository:
 - frontend `flutter test` passes
 - backend Docker image builds successfully
 - backend Docker image has been hardened so committed images do not include the real `.env`, logs, cache, or uploaded storage files
+- legacy QR payload compatibility and frozen cold-chain temperature thresholds are covered by backend tests
+- retailer manifest PDF access is covered by backend tests
 - live Docker backend, database, and seeded role flows have been smoke-tested successfully
 - live Gemini assistant proxy flow has been smoke-tested successfully
 - live Brevo SMTP delivery has been smoke-tested successfully

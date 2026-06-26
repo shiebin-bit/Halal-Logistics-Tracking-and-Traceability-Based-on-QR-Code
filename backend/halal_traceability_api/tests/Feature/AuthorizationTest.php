@@ -17,12 +17,19 @@ class AuthorizationTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_guest_api_request_without_json_accept_header_returns_unauthorized_json(): void
+    {
+        $this->get('/api/user')
+            ->assertUnauthorized()
+            ->assertJsonPath('message', 'Unauthenticated.');
+    }
+
     protected function setUp(): void
     {
         parent::setUp();
 
         $testingDisk = storage_path('framework/testing/disks/public');
-        if (!is_dir($testingDisk)) {
+        if (! is_dir($testingDisk)) {
             mkdir($testingDisk, 0777, true);
         }
     }
@@ -69,7 +76,7 @@ class AuthorizationTest extends TestCase
 
         Sanctum::actingAs($admin);
 
-        $this->getJson('/api/batches/' . $batch->id)
+        $this->getJson('/api/batches/'.$batch->id)
             ->assertOk()
             ->assertJsonPath('batch.batch_id', 'B-2026-ADMIN-001');
     }

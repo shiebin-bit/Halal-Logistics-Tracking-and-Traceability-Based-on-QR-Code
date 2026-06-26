@@ -71,21 +71,28 @@ class AuthSessionService {
   /// Clears session data while optionally preserving remembered email.
   static Future<void> clearAuthSession({
     bool preserveRememberedEmail = true,
+    bool preserveBiometricSession = true,
   }) async {
     final prefs = await SharedPreferences.getInstance();
 
     final rememberMe =
         preserveRememberedEmail && (prefs.getBool(_rememberMeKey) ?? false);
-    final rememberedEmail = preserveRememberedEmail
-        ? prefs.getString(_savedEmailKey)
-        : null;
+    final rememberedEmail =
+        preserveRememberedEmail ? prefs.getString(_savedEmailKey) : null;
+    final biometricEnabled = preserveBiometricSession &&
+        (prefs.getBool(_biometricEnabledKey) ?? false);
 
     await prefs.clear();
-    await _secureStorage.delete(key: _secureTokenKey);
+    if (!biometricEnabled) {
+      await _secureStorage.delete(key: _secureTokenKey);
+    }
 
     if (rememberMe && rememberedEmail != null && rememberedEmail.isNotEmpty) {
       await prefs.setBool(_rememberMeKey, true);
       await prefs.setString(_savedEmailKey, rememberedEmail);
+    }
+    if (biometricEnabled) {
+      await prefs.setBool(_biometricEnabledKey, true);
     }
   }
 
@@ -117,7 +124,7 @@ class AuthSessionService {
       }
 
       if (response.statusCode == 401 || response.statusCode == 403) {
-        await clearAuthSession();
+        await clearAuthSession(preserveBiometricSession: false);
         return null;
       }
     } catch (_) {
@@ -136,6 +143,13 @@ class AuthSessionService {
   static Future<bool> isBiometricEnabled() async {
     final prefs = await SharedPreferences.getInstance();
     return prefs.getBool(_biometricEnabledKey) ?? false;
+  }
+
+  /// Disables biometric login and removes the token retained for biometric use.
+  static Future<void> disableBiometricLogin() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_biometricEnabledKey, false);
+    await _secureStorage.delete(key: _secureTokenKey);
   }
 
   static Future<void> setRememberMe({

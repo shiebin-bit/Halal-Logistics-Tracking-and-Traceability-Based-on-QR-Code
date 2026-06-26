@@ -50,8 +50,7 @@ class _ProcessorDashboardState extends State<ProcessorDashboard> {
   final _originController = TextEditingController();
   final _factoryController = TextEditingController();
   final _locationController = TextEditingController();
-  final _certificateAuthorityController =
-      TextEditingController(text: 'JAKIM');
+  final _certificateAuthorityController = TextEditingController(text: 'JAKIM');
   final _certificateNoController = TextEditingController();
 
   String? _selectedProductType;
@@ -65,7 +64,8 @@ class _ProcessorDashboardState extends State<ProcessorDashboard> {
   ];
 
   DateTime _selectedDate = DateTime.now();
-  DateTime _certificateValidUntil = DateTime.now().add(const Duration(days: 30));
+  DateTime _certificateValidUntil =
+      DateTime.now().add(const Duration(days: 30));
   String? _generatedQRData;
   PlatformFile? _batchCertificateFile;
   bool _isGettingLocation = false;
@@ -125,7 +125,8 @@ class _ProcessorDashboardState extends State<ProcessorDashboard> {
           final certNo =
               (nextUserData['processor_profile']?['halal_cert_no'] ?? '')
                   .toString();
-          if (_certificateNoController.text.trim().isEmpty && certNo.isNotEmpty) {
+          if (_certificateNoController.text.trim().isEmpty &&
+              certNo.isNotEmpty) {
             _certificateNoController.text = certNo;
           }
           if (_locationController.text.trim().isEmpty &&
@@ -231,7 +232,9 @@ class _ProcessorDashboardState extends State<ProcessorDashboard> {
         });
       } else {
         setState(() => _isLoadingInventory = false);
-        if (response.statusCode == 401) _logout();
+        if (response.statusCode == 401) {
+          _logout(preserveBiometricSession: false);
+        }
       }
     } catch (e) {
       setState(() => _isLoadingInventory = false);
@@ -295,9 +298,14 @@ class _ProcessorDashboardState extends State<ProcessorDashboard> {
       if (response.statusCode == 201) {
         final payload = jsonDecode(response.body) as Map<String, dynamic>;
         final data = (payload['data'] as Map?)?.cast<String, dynamic>();
+        final savedBatchId =
+            data?['batch_id']?.toString() ?? _batchIdController.text.trim();
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-              content: Text("Batch Saved to Inventory successfully!")),
+          SnackBar(
+            content: Text("$savedBatchId saved to inventory and database."),
+            backgroundColor: const Color(0xFF1B5E20),
+            duration: const Duration(seconds: 4),
+          ),
         );
         if (data != null && data['qr_code_payload'] != null) {
           setState(() {
@@ -305,8 +313,15 @@ class _ProcessorDashboardState extends State<ProcessorDashboard> {
           });
         }
         _resetCreateForm();
-        _fetchInventory();
-        setState(() => _selectedIndex = 0);
+        _searchController.clear();
+        setState(() {
+          _filterType = "All";
+          _currentPage = 1;
+        });
+        await _fetchInventory();
+        if (mounted) {
+          setState(() => _selectedIndex = 0);
+        }
       } else {
         final err = _decodeErrorPayload(response.body);
         ScaffoldMessenger.of(context).showSnackBar(
@@ -316,11 +331,15 @@ class _ProcessorDashboardState extends State<ProcessorDashboard> {
         );
       }
     } catch (e) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text("Connection Error")),
-      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text("Connection Error")),
+        );
+      }
     } finally {
-      setState(() => _isSavingBatch = false);
+      if (mounted) {
+        setState(() => _isSavingBatch = false);
+      }
     }
   }
 
@@ -363,7 +382,8 @@ class _ProcessorDashboardState extends State<ProcessorDashboard> {
       if (file.size > 5 * 1024 * 1024) {
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Certificate file must be 5MB or smaller.')),
+          const SnackBar(
+              content: Text('Certificate file must be 5MB or smaller.')),
         );
         return;
       }
@@ -381,8 +401,10 @@ class _ProcessorDashboardState extends State<ProcessorDashboard> {
     }
   }
 
-  Future<void> _logout() async {
-    await AuthSessionService.clearAuthSession();
+  Future<void> _logout({bool preserveBiometricSession = true}) async {
+    await AuthSessionService.clearAuthSession(
+      preserveBiometricSession: preserveBiometricSession,
+    );
     if (mounted) {
       Navigator.pushNamedAndRemoveUntil(context, '/login', (route) => false);
     }
@@ -631,7 +653,7 @@ class _ProcessorDashboardState extends State<ProcessorDashboard> {
               title: const Text("Secure Logout",
                   style: TextStyle(
                       color: Colors.red, fontWeight: FontWeight.w600)),
-              onTap: _logout,
+              onTap: () => _logout(),
             ),
             const SizedBox(height: 24),
           ],
@@ -728,285 +750,296 @@ class _ProcessorDashboardState extends State<ProcessorDashboard> {
     return RefreshIndicator(
       onRefresh: _handleRefresh,
       color: const Color(0xFF1B5E20),
-      child: Padding(
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.all(20.0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Stats row
-            StaggeredListItem(
-              index: 0,
-              child: Row(
-                children: [
-                  AnimatedStatCard(
-                      title: "Total Batches",
-                      value: "$totalItems",
-                      color: const Color(0xFF1B5E20),
-                      icon: Icons.inventory_2_rounded),
-                  const SizedBox(width: 12),
-                  AnimatedStatCard(
-                      title: "Active",
-                      value: "$totalItems",
-                      color: const Color(0xFFFF9800),
-                      icon: Icons.trending_up_rounded),
-                ],
-              ),
+        children: [
+          StaggeredListItem(
+            index: 0,
+            child: WorkspaceHero(
+              eyebrow: "Processor workspace",
+              title: "Production traceability",
+              subtitle:
+                  "Create certificate-linked batches and keep every record ready for verification.",
+              statusLabel: "Records synced",
+              actionLabel: "Create new batch",
+              icon: Icons.precision_manufacturing_rounded,
+              actionIcon: Icons.add_circle_outline_rounded,
+              colors: const [
+                Color(0xFF0B3D20),
+                Color(0xFF1B5E20),
+                Color(0xFF2E7D32),
+              ],
+              onAction: () => setState(() => _selectedIndex = 1),
             ),
-            const SizedBox(height: 20),
-
-            // Search bar
-            TextField(
-              controller: _searchController,
-              onChanged: (val) => setState(() => _currentPage = 1),
-              decoration: InputDecoration(
-                hintText: "Search Batch ID...",
-                hintStyle: TextStyle(color: Colors.grey[400]),
-                prefixIcon: Icon(Icons.search_rounded, color: Colors.grey[400]),
-                filled: true,
-                fillColor: Colors.white,
-                border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(16),
-                    borderSide: BorderSide.none),
-                enabledBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(16),
-                    borderSide: BorderSide.none),
-              ),
+          ),
+          const SizedBox(height: 20),
+          // Stats row
+          StaggeredListItem(
+            index: 1,
+            child: Row(
+              children: [
+                AnimatedStatCard(
+                    title: "Total Batches",
+                    value: "$totalItems",
+                    color: const Color(0xFF1B5E20),
+                    icon: Icons.inventory_2_rounded),
+                const SizedBox(width: 12),
+                AnimatedStatCard(
+                    title: "Active",
+                    value: "$totalItems",
+                    color: const Color(0xFFFF9800),
+                    icon: Icons.trending_up_rounded),
+              ],
             ),
-            const SizedBox(height: 12),
+          ),
+          const SizedBox(height: 20),
 
-            // Filter chips
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: ["All", ..._productTypes].map((filter) {
-                  final isSelected = _filterType == filter;
-                  return Padding(
-                    padding: const EdgeInsets.only(right: 8.0),
-                    child: ChoiceChip(
-                      label: Text(filter,
-                          style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: isSelected
-                                  ? FontWeight.w700
-                                  : FontWeight.w500,
-                              color: isSelected
-                                  ? const Color(0xFF1B5E20)
-                                  : Colors.grey[600])),
-                      selected: isSelected,
-                      selectedColor:
-                          const Color(0xFF1B5E20).withValues(alpha: 0.12),
-                      backgroundColor: Colors.white,
-                      shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(20)),
-                      side: BorderSide(
-                          color: isSelected
-                              ? const Color(0xFF1B5E20).withValues(alpha: 0.3)
-                              : Colors.grey[200]!),
-                      onSelected: (selected) => setState(() {
-                        _filterType = filter;
-                        _currentPage = 1;
-                      }),
-                    ),
-                  );
-                }).toList(),
-              ),
+          // Search bar
+          TextField(
+            controller: _searchController,
+            onChanged: (val) => setState(() => _currentPage = 1),
+            decoration: InputDecoration(
+              hintText: "Search Batch ID...",
+              hintStyle: TextStyle(color: Colors.grey[400]),
+              prefixIcon: Icon(Icons.search_rounded, color: Colors.grey[400]),
+              filled: true,
+              fillColor: Colors.white,
+              border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(16),
+                  borderSide: BorderSide.none),
+              enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(16),
+                  borderSide: BorderSide.none),
             ),
-            const SizedBox(height: 18),
+          ),
+          const SizedBox(height: 12),
 
-            const SectionTitle(
-                title: "Active Inventory", accentColor: Color(0xFF1B5E20)),
-            const SizedBox(height: 12),
+          // Filter chips
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: ["All", ..._productTypes].map((filter) {
+                final isSelected = _filterType == filter;
+                return Padding(
+                  padding: const EdgeInsets.only(right: 8.0),
+                  child: ChoiceChip(
+                    label: Text(filter,
+                        style: TextStyle(
+                            fontSize: 12,
+                            fontWeight:
+                                isSelected ? FontWeight.w700 : FontWeight.w500,
+                            color: isSelected
+                                ? const Color(0xFF1B5E20)
+                                : Colors.grey[600])),
+                    selected: isSelected,
+                    selectedColor:
+                        const Color(0xFF1B5E20).withValues(alpha: 0.12),
+                    backgroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(20)),
+                    side: BorderSide(
+                        color: isSelected
+                            ? const Color(0xFF1B5E20).withValues(alpha: 0.3)
+                            : Colors.grey[200]!),
+                    onSelected: (selected) => setState(() {
+                      _filterType = filter;
+                      _currentPage = 1;
+                    }),
+                  ),
+                );
+              }).toList(),
+            ),
+          ),
+          const SizedBox(height: 18),
 
-            // Batch list
-            Expanded(
-              child: ListView.builder(
-                itemCount: currentDisplayList.length,
-                itemBuilder: (context, index) {
-                  final item = currentDisplayList[index];
-                  String id = item['batch_id'] ?? 'Unknown';
-                  String type = item['product_type'] ?? 'N/A';
-                  String weight = item['weight'] ?? '0kg';
-                  String status = item['status'] ?? 'Processing';
-                  String date = item['slaughter_date'] ?? '';
-                  String freshness =
-                      item['freshness_score']?.toString() ?? '100';
-                  double freshnessValue =
-                      (double.tryParse(freshness) ?? 100) / 100;
+          const SectionTitle(
+              title: "Active Inventory", accentColor: Color(0xFF1B5E20)),
+          const SizedBox(height: 12),
 
-                  return StaggeredListItem(
-                    index: index,
-                    child: GlassCard(
-                      padding: const EdgeInsets.all(16),
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(20),
-                        onTap: () async {
-                          final result = await Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                                builder: (context) =>
-                                    BatchDetailScreen(batchData: item)),
-                          );
-                          if (!context.mounted) return;
-                          if (result == true) {
-                            _fetchInventory();
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                  content: Text("Inventory list refreshed")),
-                            );
-                          }
-                        },
-                        child: Row(
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.all(12),
-                              decoration: BoxDecoration(
-                                  color: const Color(0xFF1B5E20)
-                                      .withValues(alpha: 0.1),
-                                  borderRadius: BorderRadius.circular(14)),
-                              child: const Icon(Icons.inventory_2_rounded,
-                                  color: Color(0xFF1B5E20)),
-                            ),
-                            const SizedBox(width: 14),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
+          // Batch list
+          ListView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            itemCount: currentDisplayList.length,
+            itemBuilder: (context, index) {
+              final item = currentDisplayList[index];
+              String id = item['batch_id'] ?? 'Unknown';
+              String type = item['product_type'] ?? 'N/A';
+              String weight = item['weight'] ?? '0kg';
+              String status = item['status'] ?? 'Processing';
+              String date = item['slaughter_date'] ?? '';
+              String freshness = item['freshness_score']?.toString() ?? '100';
+              double freshnessValue = (double.tryParse(freshness) ?? 100) / 100;
+
+              return StaggeredListItem(
+                index: index,
+                child: GlassCard(
+                  padding: const EdgeInsets.all(16),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(20),
+                    onTap: () async {
+                      final result = await Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                            builder: (context) =>
+                                BatchDetailScreen(batchData: item)),
+                      );
+                      if (!context.mounted) return;
+                      if (result == true) {
+                        _fetchInventory();
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                              content: Text("Inventory list refreshed")),
+                        );
+                      }
+                    },
+                    child: Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                              color: const Color(0xFF1B5E20)
+                                  .withValues(alpha: 0.1),
+                              borderRadius: BorderRadius.circular(14)),
+                          child: const Icon(Icons.inventory_2_rounded,
+                              color: Color(0xFF1B5E20)),
+                        ),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(id,
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 15)),
+                              const SizedBox(height: 2),
+                              Text("$type • $weight",
+                                  style: TextStyle(
+                                      color: Colors.grey[500], fontSize: 12)),
+                              Text("Date: $date",
+                                  style: TextStyle(
+                                      fontSize: 11, color: Colors.grey[400])),
+                              const SizedBox(height: 6),
+                              // Freshness indicator
+                              Row(
                                 children: [
-                                  Text(id,
-                                      style: const TextStyle(
-                                          fontWeight: FontWeight.w700,
-                                          fontSize: 15)),
-                                  const SizedBox(height: 2),
-                                  Text("$type • $weight",
-                                      style: TextStyle(
-                                          color: Colors.grey[500],
-                                          fontSize: 12)),
-                                  Text("Date: $date",
-                                      style: TextStyle(
-                                          fontSize: 11,
-                                          color: Colors.grey[400])),
-                                  const SizedBox(height: 6),
-                                  // Freshness indicator
-                                  Row(
-                                    children: [
-                                      Expanded(
-                                        child: ClipRRect(
-                                          borderRadius:
-                                              BorderRadius.circular(4),
-                                          child: TweenAnimationBuilder<double>(
-                                            tween: Tween(
-                                                begin: 0, end: freshnessValue),
-                                            duration: const Duration(
-                                                milliseconds: 1200),
-                                            curve: Curves.easeOutCubic,
-                                            builder: (context, value, _) =>
-                                                LinearProgressIndicator(
-                                              value: value,
-                                              backgroundColor: Colors.grey[200],
-                                              color: freshnessValue > 0.7
-                                                  ? const Color(0xFF4CAF50)
-                                                  : freshnessValue > 0.4
-                                                      ? const Color(0xFFFF9800)
-                                                      : const Color(0xFFEF5350),
-                                              minHeight: 5,
-                                            ),
-                                          ),
+                                  Expanded(
+                                    child: ClipRRect(
+                                      borderRadius: BorderRadius.circular(4),
+                                      child: TweenAnimationBuilder<double>(
+                                        tween: Tween(
+                                            begin: 0, end: freshnessValue),
+                                        duration:
+                                            const Duration(milliseconds: 1200),
+                                        curve: Curves.easeOutCubic,
+                                        builder: (context, value, _) =>
+                                            LinearProgressIndicator(
+                                          value: value,
+                                          backgroundColor: Colors.grey[200],
+                                          color: freshnessValue > 0.7
+                                              ? const Color(0xFF4CAF50)
+                                              : freshnessValue > 0.4
+                                                  ? const Color(0xFFFF9800)
+                                                  : const Color(0xFFEF5350),
+                                          minHeight: 5,
                                         ),
                                       ),
-                                      const SizedBox(width: 8),
-                                      Text("$freshness%",
-                                          style: const TextStyle(
-                                              fontSize: 11,
-                                              color: Color(0xFF4CAF50),
-                                              fontWeight: FontWeight.w700)),
-                                    ],
+                                    ),
                                   ),
+                                  const SizedBox(width: 8),
+                                  Text("$freshness%",
+                                      style: const TextStyle(
+                                          fontSize: 11,
+                                          color: Color(0xFF4CAF50),
+                                          fontWeight: FontWeight.w700)),
                                 ],
                               ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 10, vertical: 5),
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(
+                                  colors: status == "Ready"
+                                      ? [
+                                          const Color(0xFF4CAF50),
+                                          const Color(0xFF66BB6A)
+                                        ]
+                                      : [
+                                          const Color(0xFFFF9800),
+                                          const Color(0xFFFFA726)
+                                        ],
+                                ),
+                                borderRadius: BorderRadius.circular(20),
+                              ),
+                              child: Text(status,
+                                  style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w700)),
                             ),
-                            const SizedBox(width: 8),
-                            Column(
-                              crossAxisAlignment: CrossAxisAlignment.end,
+                            const SizedBox(height: 10),
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
                               children: [
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 10, vertical: 5),
-                                  decoration: BoxDecoration(
-                                    gradient: LinearGradient(
-                                      colors: status == "Ready"
-                                          ? [
-                                              const Color(0xFF4CAF50),
-                                              const Color(0xFF66BB6A)
-                                            ]
-                                          : [
-                                              const Color(0xFFFF9800),
-                                              const Color(0xFFFFA726)
-                                            ],
-                                    ),
-                                    borderRadius: BorderRadius.circular(20),
-                                  ),
-                                  child: Text(status,
-                                      style: const TextStyle(
-                                          color: Colors.white,
-                                          fontSize: 10,
-                                          fontWeight: FontWeight.w700)),
-                                ),
-                                const SizedBox(height: 10),
-                                Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(Icons.location_on_rounded,
-                                        size: 14, color: Colors.blue[400]),
-                                    Text("Track",
-                                        style: TextStyle(
-                                            color: Colors.blue[400],
-                                            fontSize: 12,
-                                            fontWeight: FontWeight.w600)),
-                                  ],
-                                ),
+                                Icon(Icons.location_on_rounded,
+                                    size: 14, color: Colors.blue[400]),
+                                Text("Track",
+                                    style: TextStyle(
+                                        color: Colors.blue[400],
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600)),
                               ],
                             ),
                           ],
                         ),
-                      ),
+                      ],
                     ),
-                  );
-                },
-              ),
-            ),
+                  ),
+                ),
+              );
+            },
+          ),
 
-            // Pagination
-            Container(
-              margin: const EdgeInsets.only(top: 10),
-              padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 20),
-              decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(30),
-                  boxShadow: [
-                    BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.04),
-                        blurRadius: 10)
-                  ]),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  IconButton(
-                      icon: const Icon(Icons.arrow_back_ios_rounded, size: 16),
-                      onPressed: _currentPage > 1
-                          ? () => setState(() => _currentPage--)
-                          : null),
-                  Text("Page $_currentPage of $totalPages",
-                      style: const TextStyle(fontWeight: FontWeight.w700)),
-                  IconButton(
-                      icon:
-                          const Icon(Icons.arrow_forward_ios_rounded, size: 16),
-                      onPressed: _currentPage < totalPages
-                          ? () => setState(() => _currentPage++)
-                          : null),
-                ],
-              ),
+          // Pagination
+          Container(
+            margin: const EdgeInsets.only(top: 10),
+            padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 20),
+            decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(30),
+                boxShadow: [
+                  BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.04),
+                      blurRadius: 10)
+                ]),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                IconButton(
+                    icon: const Icon(Icons.arrow_back_ios_rounded, size: 16),
+                    onPressed: _currentPage > 1
+                        ? () => setState(() => _currentPage--)
+                        : null),
+                Text("Page $_currentPage of $totalPages",
+                    style: const TextStyle(fontWeight: FontWeight.w700)),
+                IconButton(
+                    icon: const Icon(Icons.arrow_forward_ios_rounded, size: 16),
+                    onPressed: _currentPage < totalPages
+                        ? () => setState(() => _currentPage++)
+                        : null),
+              ],
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -1146,8 +1179,9 @@ class _ProcessorDashboardState extends State<ProcessorDashboard> {
                         labelText: "Certificate Authority",
                         border: OutlineInputBorder(),
                         prefixIcon: Icon(Icons.verified_user_rounded)),
-                    validator: (v) =>
-                        v!.trim().isEmpty ? "Certificate authority required" : null,
+                    validator: (v) => v!.trim().isEmpty
+                        ? "Certificate authority required"
+                        : null,
                   ),
                   const SizedBox(height: 15),
                   TextFormField(
@@ -1156,8 +1190,9 @@ class _ProcessorDashboardState extends State<ProcessorDashboard> {
                         labelText: "Batch Certificate No",
                         border: OutlineInputBorder(),
                         prefixIcon: Icon(Icons.badge_rounded)),
-                    validator: (v) =>
-                        v!.trim().isEmpty ? "Certificate number required" : null,
+                    validator: (v) => v!.trim().isEmpty
+                        ? "Certificate number required"
+                        : null,
                   ),
                   const SizedBox(height: 15),
                   Row(
@@ -1211,9 +1246,8 @@ class _ProcessorDashboardState extends State<ProcessorDashboard> {
                           labelText: "Certificate Valid Until",
                           border: OutlineInputBorder(),
                           prefixIcon: Icon(Icons.verified_rounded)),
-                      child: Text(
-                          DateFormat('yyyy-MM-dd')
-                              .format(_certificateValidUntil)),
+                      child: Text(DateFormat('yyyy-MM-dd')
+                          .format(_certificateValidUntil)),
                     ),
                   ),
                   const SizedBox(height: 15),
@@ -1300,6 +1334,33 @@ class _ProcessorDashboardState extends State<ProcessorDashboard> {
             ),
             const SizedBox(height: 24),
 
+            const OperationalChecklistCard(
+              title: "Secure QR release",
+              subtitle: "The server signs the final QR only after validation.",
+              accentColor: Color(0xFF1B5E20),
+              items: [
+                (
+                  icon: Icons.verified_user_rounded,
+                  label: "Certificate snapshot",
+                  detail:
+                      "Authority, certificate number and validity are linked."
+                ),
+                (
+                  icon: Icons.inventory_2_rounded,
+                  label: "Batch identity",
+                  detail:
+                      "Product, origin and processing details become traceable."
+                ),
+                (
+                  icon: Icons.security_rounded,
+                  label: "Server signature",
+                  detail:
+                      "Saving creates the active signed QR and audit checkpoint."
+                ),
+              ],
+            ),
+            const SizedBox(height: 18),
+
             // Generate button
             SizedBox(
               width: double.infinity,
@@ -1312,7 +1373,8 @@ class _ProcessorDashboardState extends State<ProcessorDashboard> {
                           "BATCH:${_batchIdController.text}|SIG:SERVER_PENDING";
                     });
                     ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-                        content: Text("Batch prepared. Secure QR will be signed by the server when saved.")));
+                        content: Text(
+                            "Batch prepared. Secure QR will be signed by the server when saved.")));
                   }
                 },
                 icon: const Icon(Icons.fingerprint_rounded),
@@ -1393,72 +1455,100 @@ class _ProcessorDashboardState extends State<ProcessorDashboard> {
   }
 
   Widget _buildReportsView() {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Container(
-              padding: const EdgeInsets.all(32),
-              decoration: BoxDecoration(
-                color: const Color(0xFF1B5E20).withValues(alpha: 0.08),
-                borderRadius: BorderRadius.circular(30),
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const ReportWorkspaceCard(
+            title: "Production evidence pack",
+            subtitle:
+                "Generate a presentation-ready PDF or review the complete operational audit trail.",
+            accentColor: Color(0xFF1B5E20),
+            icon: Icons.description_rounded,
+            includes: [
+              "Batch summary",
+              "Certificate status",
+              "QR traceability",
+              "Checkpoint history",
+            ],
+          ),
+          const SizedBox(height: 18),
+          const OperationalChecklistCard(
+            title: "Before exporting",
+            subtitle:
+                "A complete manifest is strongest when records are current.",
+            accentColor: Color(0xFF1B5E20),
+            items: [
+              (
+                icon: Icons.fact_check_rounded,
+                label: "Review active batches",
+                detail: "Confirm batch details and certificate information."
               ),
-              child: Icon(Icons.description_rounded,
-                  size: 72,
-                  color: const Color(0xFF1B5E20).withValues(alpha: 0.4)),
-            ),
-            const SizedBox(height: 24),
-            const Text("Export Manifests",
-                style: TextStyle(fontSize: 24, fontWeight: FontWeight.w700)),
-            const SizedBox(height: 8),
-            Text("Download production reports and audit logs.",
-                style: TextStyle(color: Colors.grey[500])),
-            const SizedBox(height: 32),
-            SizedBox(
-              width: double.infinity,
-              height: 54,
-              child: ElevatedButton.icon(
-                onPressed: _isDownloadingPdf ? null : _downloadManifest,
-                icon: _isDownloadingPdf
-                    ? const SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(
-                          color: Colors.white,
-                          strokeWidth: 2,
-                        ),
-                      )
-                    : const Icon(Icons.download_rounded),
-                label: Text(_isDownloadingPdf
-                    ? "Downloading..."
-                    : "Download Weekly Report (PDF)"),
-                style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF1B5E20),
-                    foregroundColor: Colors.white),
+              (
+                icon: Icons.timeline_rounded,
+                label: "Check audit history",
+                detail: "Verify recorded events before presenting the manifest."
               ),
+            ],
+          ),
+          const SizedBox(height: 18),
+          GlassCard(
+            padding: const EdgeInsets.all(18),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text("Report actions",
+                    style:
+                        TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+                const SizedBox(height: 6),
+                Text("PDF export opens directly on this device.",
+                    style: TextStyle(color: Colors.grey[600], fontSize: 12)),
+                const SizedBox(height: 18),
+                SizedBox(
+                  height: 54,
+                  child: ElevatedButton.icon(
+                    onPressed: _isDownloadingPdf ? null : _downloadManifest,
+                    icon: _isDownloadingPdf
+                        ? const SizedBox(
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(
+                              color: Colors.white,
+                              strokeWidth: 2,
+                            ),
+                          )
+                        : const Icon(Icons.download_rounded),
+                    label: Text(_isDownloadingPdf
+                        ? "Downloading..."
+                        : "Download Manifest (PDF)"),
+                    style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF1B5E20),
+                        foregroundColor: Colors.white),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                SizedBox(
+                  height: 54,
+                  child: OutlinedButton.icon(
+                    onPressed: () {
+                      Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                              builder: (context) => const AuditLogScreen()));
+                    },
+                    icon: const Icon(Icons.history_rounded),
+                    label: const Text("View Audit Logs"),
+                    style: OutlinedButton.styleFrom(
+                        foregroundColor: const Color(0xFF1B5E20),
+                        side: const BorderSide(color: Color(0xFF1B5E20))),
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(height: 16),
-            SizedBox(
-              width: double.infinity,
-              height: 54,
-              child: OutlinedButton.icon(
-                onPressed: () {
-                  Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                          builder: (context) => const AuditLogScreen()));
-                },
-                icon: const Icon(Icons.history_rounded),
-                label: const Text("View Audit Logs"),
-                style: OutlinedButton.styleFrom(
-                    foregroundColor: const Color(0xFF1B5E20),
-                    side: const BorderSide(color: Color(0xFF1B5E20))),
-              ),
-            ),
-          ],
-        ),
+          ),
+          const SizedBox(height: 24),
+        ],
       ),
     );
   }

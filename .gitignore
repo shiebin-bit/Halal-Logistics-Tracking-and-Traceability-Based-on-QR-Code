@@ -1,3 +1,5 @@
 .agent/
 skills-lock.json
 documentation/
+outputs/
+tmp/

@@ -13,8 +13,11 @@ This app is used by `admin`, `processor`, `logistics`, `retailer`, and public `c
 - retailer shipment acceptance workflow
 - public consumer traceability lookup
 - checkpoint-based shipment route maps for consumer, admin, and logistics detail views
+- refreshed processor, logistics, and retailer dashboard layouts for the FYP exhibition demo
+- processor inventory scrolling support for longer demo batch lists
 - lightweight admin reporting widgets and logistics detail timeline polish for demo use
 - drawer-based Gemini operational assistant for `processor`, `logistics`, and `retailer`
+- biometric login activation from the login screen after one successful password login
 - profile image and document-related UI flows
 
 ## Stack
@@ -107,6 +110,8 @@ lib/
 - Email delivery is handled by the Laravel backend SMTP configuration, not by the Flutter app.
 - If the backend container was rebuilt after assistant changes, restart the app session so the live API route and UI state stay aligned.
 - Logistics route detail cards now truncate long checkpoint labels cleanly on smaller mobile screens.
+- The processor inventory view supports scrolling when demo data contains many batches.
+- Biometric login is enabled by ticking the option on the login screen and completing a successful login once; users do not need to configure it from inside the dashboard first.
 - Production or phone-demo builds should point to the real backend origin with `--dart-define=API_ORIGIN=...`.
 
 For broader project context, see the root [README](../../README.md).

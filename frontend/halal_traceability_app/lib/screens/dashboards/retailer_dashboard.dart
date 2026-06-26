@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:open_file/open_file.dart';
+import 'package:path_provider/path_provider.dart';
 
 import '../../config.dart';
 import '../../services/auth_session_service.dart';
@@ -43,6 +45,7 @@ class _RetailerDashboardState extends State<RetailerDashboard> {
   List<dynamic> _myInventory = [];
   bool _isLoading = true;
   bool _isSubmitting = false;
+  bool _isDownloadingPdf = false;
   int _profileImageVersion = DateTime.now().millisecondsSinceEpoch;
 
   // --- Quality Check ---
@@ -288,6 +291,48 @@ class _RetailerDashboardState extends State<RetailerDashboard> {
           .showSnackBar(const SnackBar(content: Text("Connection Error")));
     } finally {
       setState(() => _isSubmitting = false);
+    }
+  }
+
+  Future<void> _downloadManifest() async {
+    setState(() => _isDownloadingPdf = true);
+
+    try {
+      final token = await _getToken();
+      final response = await http.get(
+        Uri.parse('$baseUrl/reports/manifest'),
+        headers: {
+          'Authorization': 'Bearer $token',
+          'Accept': 'application/pdf',
+        },
+      );
+
+      if (response.statusCode == 200) {
+        final dir = await getTemporaryDirectory();
+        final file = File('${dir.path}/retailer_manifest_report.pdf');
+        await file.writeAsBytes(response.bodyBytes);
+        await OpenFile.open(file.path);
+
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text("PDF Downloaded & Opened!")),
+          );
+        }
+      } else if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text("Server Error: ${response.statusCode}")),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text("Download Failed: $e")),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isDownloadingPdf = false);
+      }
     }
   }
 
@@ -549,60 +594,23 @@ class _RetailerDashboardState extends State<RetailerDashboard> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Header banner
           StaggeredListItem(
             index: 0,
-            child: Container(
-              padding: const EdgeInsets.all(24),
-              decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  colors: [
-                    Color(0xFFBF360C),
-                    Color(0xFFE65100),
-                    Color(0xFFFF6D00)
-                  ],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                ),
-                borderRadius: BorderRadius.circular(24),
-                boxShadow: [
-                  BoxShadow(
-                    color: const Color(0xFFE65100).withValues(alpha: 0.3),
-                    blurRadius: 20,
-                    offset: const Offset(0, 8),
-                  ),
-                ],
-              ),
-              child: Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.15),
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                    child: const Icon(Icons.local_shipping_rounded,
-                        color: Colors.white, size: 28),
-                  ),
-                  const SizedBox(width: 16),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text("Receiving Dock",
-                            style: TextStyle(
-                                color: Colors.white,
-                                fontSize: 20,
-                                fontWeight: FontWeight.w700)),
-                        Text("${_incomingShipments.length} shipments pending",
-                            style: TextStyle(
-                                color: Colors.white.withValues(alpha: 0.7),
-                                fontSize: 13)),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
+            child: WorkspaceHero(
+              eyebrow: "Retail receiving",
+              title: "Receiving command",
+              subtitle:
+                  "${_incomingShipments.length} shipments await inspection. Verify condition before accepting inventory.",
+              statusLabel: "Dock ready",
+              actionLabel: "Receive & inspect",
+              icon: Icons.storefront_rounded,
+              actionIcon: Icons.qr_code_scanner_rounded,
+              colors: const [
+                Color(0xFF8D2D08),
+                Color(0xFFE65100),
+                Color(0xFFFF7A18),
+              ],
+              onAction: () => setState(() => _selectedIndex = 1),
             ),
           ),
           const SizedBox(height: 20),
@@ -873,6 +881,29 @@ class _RetailerDashboardState extends State<RetailerDashboard> {
                 ],
               ),
             ),
+          const SizedBox(height: 18),
+          const OperationalChecklistCard(
+            title: "Receiving verification",
+            subtitle: "Inspect the shipment before making the final decision.",
+            accentColor: Color(0xFFE65100),
+            items: [
+              (
+                icon: Icons.qr_code_scanner_rounded,
+                label: "Verify signed batch",
+                detail: "Scan the secure QR to load the assigned shipment."
+              ),
+              (
+                icon: Icons.fact_check_rounded,
+                label: "Complete quality checks",
+                detail: "Confirm packaging, certificate, quantity and expiry."
+              ),
+              (
+                icon: Icons.rule_rounded,
+                label: "Accept or reject",
+                detail: "The decision updates inventory and the audit trail."
+              ),
+            ],
+          ),
           const SizedBox(height: 24),
           if (_scannedBatchId != null) ...[
             const SectionTitle(
@@ -1036,46 +1067,86 @@ class _RetailerDashboardState extends State<RetailerDashboard> {
   }
 
   Widget _buildReportsView() {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Container(
-              padding: const EdgeInsets.all(32),
-              decoration: BoxDecoration(
-                color: const Color(0xFFE65100).withValues(alpha: 0.08),
-                borderRadius: BorderRadius.circular(30),
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const ReportWorkspaceCard(
+            title: "Retail receiving report",
+            subtitle:
+                "Present incoming shipment decisions and received inventory in one portable PDF.",
+            accentColor: Color(0xFFE65100),
+            icon: Icons.analytics_rounded,
+            includes: [
+              "Receiving history",
+              "Inventory status",
+              "Acceptance evidence",
+              "Traceability details",
+            ],
+          ),
+          const SizedBox(height: 18),
+          Row(
+            children: [
+              AnimatedStatCard(
+                title: "Pending receipt",
+                value: "${_incomingShipments.length}",
+                color: const Color(0xFFE65100),
+                icon: Icons.hourglass_top_rounded,
               ),
-              child: Icon(Icons.analytics_rounded,
-                  size: 72,
-                  color: const Color(0xFFE65100).withValues(alpha: 0.4)),
-            ),
-            const SizedBox(height: 24),
-            const Text("Store Reports",
-                style: TextStyle(fontSize: 24, fontWeight: FontWeight.w700)),
-            const SizedBox(height: 8),
-            Text("Receiving history and inventory analytics.",
-                style: TextStyle(color: Colors.grey[500])),
-            const SizedBox(height: 32),
-            SizedBox(
-              width: double.infinity,
-              height: 54,
-              child: ElevatedButton.icon(
-                onPressed: () {
-                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-                      content: Text("Report feature coming soon")));
-                },
-                icon: const Icon(Icons.download_rounded),
-                label: const Text("Download Report (PDF)"),
-                style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFFE65100),
-                    foregroundColor: Colors.white),
+              const SizedBox(width: 12),
+              AnimatedStatCard(
+                title: "Received stock",
+                value: "${_myInventory.length}",
+                color: const Color(0xFF2E7D32),
+                icon: Icons.inventory_rounded,
               ),
+            ],
+          ),
+          const SizedBox(height: 18),
+          GlassCard(
+            padding: const EdgeInsets.all(18),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text("Export report",
+                    style:
+                        TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+                const SizedBox(height: 5),
+                Text(
+                  "The PDF opens on this device and can be shared during the exhibition.",
+                  style: TextStyle(color: Colors.grey[600], fontSize: 12),
+                ),
+                const SizedBox(height: 18),
+                SizedBox(
+                  height: 54,
+                  child: ElevatedButton.icon(
+                    onPressed: _isDownloadingPdf ? null : _downloadManifest,
+                    icon: _isDownloadingPdf
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          )
+                        : const Icon(Icons.download_rounded),
+                    label: Text(
+                      _isDownloadingPdf
+                          ? "Preparing PDF..."
+                          : "Download Retail Report (PDF)",
+                    ),
+                    style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFFE65100),
+                        foregroundColor: Colors.white),
+                  ),
+                ),
+              ],
             ),
-          ],
-        ),
+          ),
+          const SizedBox(height: 24),
+        ],
       ),
     );
   }

@@ -129,7 +129,8 @@ class _RouteMapCardState extends State<RouteMapCard> {
               border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
             ),
             clipBehavior: Clip.antiAlias,
-            child: points.isEmpty ? _buildEmptyState(missingCount) : _buildMap(),
+            child:
+                points.isEmpty ? _buildEmptyState(missingCount) : _buildMap(),
           ),
           if (selected != null) ...[
             const SizedBox(height: 16),
@@ -151,15 +152,17 @@ class _RouteMapCardState extends State<RouteMapCard> {
                     selected: isSelected,
                     onSelected: (_) => _selectPoint(index, focusMap: true),
                     labelStyle: TextStyle(
-                      color: isSelected ? const Color(0xFF103323) : Colors.white,
+                      color: isSelected
+                          ? const Color(0xFF103323)
+                          : const Color(0xFF163D2C),
                       fontWeight: FontWeight.w600,
                     ),
                     selectedColor: Colors.white,
-                    backgroundColor: Colors.white.withValues(alpha: 0.10),
+                    backgroundColor: const Color(0xFFE7F3EA),
                     side: BorderSide(
                       color: point.isAlert
-                          ? Colors.redAccent.withValues(alpha: 0.45)
-                          : Colors.white.withValues(alpha: 0.18),
+                          ? Colors.redAccent.withValues(alpha: 0.65)
+                          : const Color(0xFF9BC5A5),
                     ),
                     avatar: point.isAlert
                         ? const Icon(
@@ -193,7 +196,9 @@ class _RouteMapCardState extends State<RouteMapCard> {
         _StatTile(
           width: 124,
           label: 'Route length',
-          value: totalDistanceKm == 0 ? 'Pending' : '${totalDistanceKm.toStringAsFixed(1)} km',
+          value: totalDistanceKm == 0
+              ? 'Pending'
+              : '${totalDistanceKm.toStringAsFixed(1)} km',
         ),
         _StatTile(
           width: 110,
@@ -411,7 +416,8 @@ class _RouteMapCardState extends State<RouteMapCard> {
             spacing: 8,
             runSpacing: 8,
             children: [
-              _InfoPill(icon: Icons.schedule_rounded, label: point.timestampLabel),
+              _InfoPill(
+                  icon: Icons.schedule_rounded, label: point.timestampLabel),
               _InfoPill(
                 icon: Icons.pin_drop_outlined,
                 label:
@@ -466,9 +472,8 @@ class _RouteMapCardState extends State<RouteMapCard> {
 
     final point = widget.points[index];
     final target = LatLng(point.latitude, point.longitude);
-    final nextZoom = _mapController.camera.zoom < 14.5
-        ? 14.5
-        : _mapController.camera.zoom;
+    final nextZoom =
+        _mapController.camera.zoom < 14.5 ? 14.5 : _mapController.camera.zoom;
     _mapController.move(target, nextZoom);
   }
 

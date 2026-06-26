@@ -37,12 +37,12 @@ class BatchController extends Controller
         $user->ensureBypassAccessState();
         abort_unless($user->role === 'processor', 403, 'Only processors can create batches.');
         abort_if(
-            $user->email_verified_at === null && !$user->bypassesEmailVerification(),
+            $user->email_verified_at === null && ! $user->bypassesEmailVerification(),
             403,
             'Verify your email before creating batches.'
         );
         abort_if(
-            !$user->is_approved && !$user->bypassesApprovalChecks(),
+            ! $user->is_approved && ! $user->bypassesApprovalChecks(),
             403,
             'Your account is pending admin approval.'
         );
@@ -227,7 +227,7 @@ class BatchController extends Controller
             'checkpoints' => fn ($q) => $q->orderBy('created_at'),
         ])->where('batch_id', $batchId)->firstOrFail();
 
-        if (!$batch->hasActiveQr()) {
+        if (! $batch->hasActiveQr()) {
             return response()->json([
                 'message' => 'This batch is not available for public verification.',
                 'code' => 'BATCH_NOT_PUBLIC',
@@ -253,7 +253,7 @@ class BatchController extends Controller
                 'certificate_active' => $batch->hasValidCertificate(),
                 'qr_code_payload' => $this->publicQrPayload($batch),
                 'checkpoints' => $batch->checkpoints
-                    ->map(fn (Checkpoint $checkpoint) => $this->publicCheckpointItem($checkpoint))
+                    ->map(fn (Checkpoint $checkpoint) => $this->publicCheckpointItem($batch, $checkpoint))
                     ->values(),
             ],
         ]);
@@ -309,8 +309,8 @@ class BatchController extends Controller
             : $processorProfile?->cert_document_path;
 
         abort_if($number === '', 422, 'A valid halal certificate number is required.');
-        abort_if(!$validUntil, 422, 'A halal certificate expiry date is required.');
-        abort_if(!$documentPath, 422, 'A halal certificate document is required before batch creation.');
+        abort_if(! $validUntil, 422, 'A halal certificate expiry date is required.');
+        abort_if(! $documentPath, 422, 'A halal certificate document is required before batch creation.');
 
         $expiryDate = Carbon::parse($validUntil);
         abort_if($expiryDate->isPast(), 422, 'The halal certificate is expired and cannot be used.');
@@ -325,9 +325,9 @@ class BatchController extends Controller
 
     private function generateQrForBatch(Batch $batch, bool $allowRegeneration): void
     {
-        abort_if(!$batch->hasValidCertificate(), 422, 'A valid halal certificate is required before QR generation.');
+        abort_if(! $batch->hasValidCertificate(), 422, 'A valid halal certificate is required before QR generation.');
         abort_if(
-            !$allowRegeneration && $batch->hasActiveQr(),
+            ! $allowRegeneration && $batch->hasActiveQr(),
             409,
             'This batch already has an active QR code.'
         );
@@ -365,12 +365,12 @@ class BatchController extends Controller
         });
     }
 
-    private function publicCheckpointItem(Checkpoint $checkpoint): array
+    private function publicCheckpointItem(Batch $batch, Checkpoint $checkpoint): array
     {
         $actionType = (string) $checkpoint->action_type;
         $isIncident = $actionType === 'incident'
             || str_contains((string) $checkpoint->notes, '[INCIDENT:');
-        $hasTemperatureAlert = $checkpoint->temperature < 0 || $checkpoint->temperature > 4;
+        $hasTemperatureAlert = $batch->isTemperatureAlert((float) $checkpoint->temperature);
 
         return [
             'id' => $checkpoint->id,
@@ -397,7 +397,7 @@ class BatchController extends Controller
             return $batch->qr_code_payload;
         }
 
-        if (!filled($batch->qr_code_hash)) {
+        if (! filled($batch->qr_code_hash)) {
             return null;
         }
 
