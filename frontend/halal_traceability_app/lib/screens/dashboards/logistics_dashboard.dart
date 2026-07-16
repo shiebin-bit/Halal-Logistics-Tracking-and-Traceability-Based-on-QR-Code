@@ -17,6 +17,7 @@ import '../../services/profile_image_service.dart';
 import '../../services/qr_payload_service.dart';
 import '../../services/role_assistant_context_builder.dart';
 import '../../services/role_assistant_session_controller.dart';
+import '../../widgets/profile_avatar.dart';
 import '../../widgets/route_map_card.dart';
 import '../../widgets/role_assistant_page.dart';
 import 'widgets/dashboard_widgets.dart';
@@ -428,17 +429,9 @@ class _LogisticsDashboardState extends State<LogisticsDashboard> {
     );
   }
 
-  void _handleAccountAction(DashboardAccountAction action) {
-    switch (action) {
-      case DashboardAccountAction.profile:
-        _openProfile();
-        return;
-      case DashboardAccountAction.assistant:
-        _openAssistantPage();
-        return;
-      case DashboardAccountAction.logout:
-        _logout();
-        return;
+  Future<void> _confirmLogout() async {
+    if (await showLogoutConfirmation(context)) {
+      await _logout();
     }
   }
 
@@ -1238,10 +1231,15 @@ class _LogisticsDashboardState extends State<LogisticsDashboard> {
           Color(0xFF1565C0),
           Color(0xFF1976D2),
         ],
+        leading: DashboardLogoutButton(onPressed: _confirmLogout),
         actions: [
           DashboardAppBarActions(
             onAssistant: _openAssistantPage,
-            onSelected: _handleAccountAction,
+            onProfile: _openProfile,
+            profileImagePath: _userData['profile_image'],
+            profileImageVersion: _profileImageVersion,
+            displayName: (_userData['name'] ?? 'Driver').toString(),
+            accentColor: const Color(0xFF1565C0),
           ),
         ],
       ),
@@ -2585,19 +2583,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                       ]
                                     : null,
                               ),
-                              child: CircleAvatar(
-                                radius: 50,
-                                backgroundColor: const Color(0xFF1565C0)
-                                    .withValues(alpha: 0.1),
-                                backgroundImage: backgroundImage,
-                                onBackgroundImageError: backgroundImage != null
-                                    ? (e, s) => debugPrint(
-                                        'Profile image load error: $e')
-                                    : null,
-                                child: backgroundImage == null
-                                    ? const Icon(Icons.person,
-                                        size: 50, color: Color(0xFF1565C0))
-                                    : null,
+                              child: ProfileAvatar(
+                                displayName:
+                                    (_userData['name'] ?? 'Driver').toString(),
+                                accentColor: const Color(0xFF1565C0),
+                                imageProvider: backgroundImage,
+                                fallbackIcon: Icons.person_rounded,
+                                size: 100,
                               ),
                             ),
                             if (_isEditing)

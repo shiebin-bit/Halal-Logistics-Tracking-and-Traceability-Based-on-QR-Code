@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:shimmer/shimmer.dart';
 
+import '../../../services/profile_image_service.dart';
 import '../../../theme/halaltrack_theme.dart';
-
-enum DashboardAccountAction { profile, assistant, logout }
+import '../../../widgets/profile_avatar.dart';
 
 class DashboardNavItem {
   const DashboardNavItem({
@@ -72,14 +72,27 @@ class DashboardAppBarActions extends StatelessWidget {
   const DashboardAppBarActions({
     super.key,
     required this.onAssistant,
-    required this.onSelected,
+    required this.onProfile,
+    required this.profileImagePath,
+    required this.profileImageVersion,
+    required this.displayName,
+    required this.accentColor,
   });
 
   final VoidCallback onAssistant;
-  final ValueChanged<DashboardAccountAction> onSelected;
+  final VoidCallback onProfile;
+  final dynamic profileImagePath;
+  final int profileImageVersion;
+  final String displayName;
+  final Color accentColor;
 
   @override
   Widget build(BuildContext context) {
+    final imageUrl = ProfileImageService.buildUrl(
+      profileImagePath,
+      version: profileImageVersion,
+    );
+
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -90,41 +103,67 @@ class DashboardAppBarActions extends StatelessWidget {
             icon: const Icon(Icons.auto_awesome_rounded),
           ),
         ),
-        PopupMenuButton<DashboardAccountAction>(
-          tooltip: 'Account menu',
-          icon: const Icon(Icons.account_circle_outlined),
-          onSelected: onSelected,
-          itemBuilder: (context) => const [
-            PopupMenuItem(
-              value: DashboardAccountAction.profile,
-              child: ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: Icon(Icons.person_outline_rounded),
-                title: Text('Profile settings'),
-              ),
-            ),
-            PopupMenuItem(
-              value: DashboardAccountAction.assistant,
-              child: ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: Icon(Icons.auto_awesome_rounded),
-                title: Text('AI Assistant'),
-              ),
-            ),
-            PopupMenuDivider(),
-            PopupMenuItem(
-              value: DashboardAccountAction.logout,
-              child: ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: Icon(Icons.logout_rounded),
-                title: Text('Secure logout'),
-              ),
-            ),
-          ],
+        IconButton(
+          tooltip: 'Open profile',
+          onPressed: onProfile,
+          icon: ProfileAvatar(
+            displayName: displayName,
+            accentColor: accentColor,
+            imageProvider: imageUrl == null ? null : NetworkImage(imageUrl),
+            size: 34,
+            borderColor: Colors.white.withValues(alpha: 0.82),
+          ),
         ),
+        const SizedBox(width: 6),
       ],
     );
   }
+}
+
+class DashboardLogoutButton extends StatelessWidget {
+  const DashboardLogoutButton({super.key, required this.onPressed});
+
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return IconButton(
+      tooltip: 'Log out',
+      onPressed: onPressed,
+      icon: const Icon(Icons.logout_rounded),
+    );
+  }
+}
+
+Future<bool> showLogoutConfirmation(BuildContext context) async {
+  final result = await showDialog<bool>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      icon: Icon(
+        Icons.logout_rounded,
+        color: Theme.of(dialogContext).colorScheme.error,
+      ),
+      title: const Text('Log out of HalalTrack?'),
+      content: const Text(
+        'You will return to the sign-in screen. Your current AI chat will be cleared.',
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(dialogContext, false),
+          child: const Text('Stay signed in'),
+        ),
+        FilledButton(
+          style: FilledButton.styleFrom(
+            backgroundColor: Theme.of(dialogContext).colorScheme.error,
+          ),
+          onPressed: () => Navigator.pop(dialogContext, true),
+          child: const Text('Log out'),
+        ),
+      ],
+    ),
+  );
+
+  return result ?? false;
 }
 
 Future<bool> showOperationalConfirmation(
@@ -1063,6 +1102,7 @@ class GradientAppBar extends StatelessWidget implements PreferredSizeWidget {
       centerTitle: true,
       foregroundColor: Colors.white,
       elevation: 0,
+      leading: leading,
       actions: actions,
       flexibleSpace: Container(
         decoration: BoxDecoration(

@@ -13,6 +13,7 @@ import '../../services/profile_image_service.dart';
 import '../../services/qr_payload_service.dart';
 import '../../services/role_assistant_context_builder.dart';
 import '../../services/role_assistant_session_controller.dart';
+import '../../widgets/profile_avatar.dart';
 import '../../widgets/role_assistant_page.dart';
 import 'widgets/dashboard_widgets.dart';
 
@@ -478,17 +479,9 @@ class _RetailerDashboardState extends State<RetailerDashboard> {
     );
   }
 
-  void _handleAccountAction(DashboardAccountAction action) {
-    switch (action) {
-      case DashboardAccountAction.profile:
-        _openProfile();
-        return;
-      case DashboardAccountAction.assistant:
-        _openAssistantPage();
-        return;
-      case DashboardAccountAction.logout:
-        _logout();
-        return;
+  Future<void> _confirmLogout() async {
+    if (await showLogoutConfirmation(context)) {
+      await _logout();
     }
   }
 
@@ -1158,10 +1151,15 @@ class _RetailerDashboardState extends State<RetailerDashboard> {
           Color(0xFFE65100),
           Color(0xFFFF6D00),
         ],
+        leading: DashboardLogoutButton(onPressed: _confirmLogout),
         actions: [
           DashboardAppBarActions(
             onAssistant: _openAssistantPage,
-            onSelected: _handleAccountAction,
+            onProfile: _openProfile,
+            profileImagePath: _userData['profile_image'],
+            profileImageVersion: _profileImageVersion,
+            displayName: (_userData['name'] ?? 'Retailer').toString(),
+            accentColor: const Color(0xFFE65100),
           ),
         ],
       ),
@@ -1626,19 +1624,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                       ]
                                     : null,
                               ),
-                              child: CircleAvatar(
-                                radius: 50,
-                                backgroundColor: const Color(0xFFE65100)
-                                    .withValues(alpha: 0.1),
-                                backgroundImage: backgroundImage,
-                                onBackgroundImageError: backgroundImage != null
-                                    ? (e, s) => debugPrint(
-                                        'Profile image load error: $e')
-                                    : null,
-                                child: backgroundImage == null
-                                    ? const Icon(Icons.store,
-                                        size: 50, color: Color(0xFFE65100))
-                                    : null,
+                              child: ProfileAvatar(
+                                displayName: (_userData['name'] ?? 'Retailer')
+                                    .toString(),
+                                accentColor: const Color(0xFFE65100),
+                                imageProvider: backgroundImage,
+                                fallbackIcon: Icons.store_rounded,
+                                size: 100,
                               ),
                             ),
                             if (_isEditing)

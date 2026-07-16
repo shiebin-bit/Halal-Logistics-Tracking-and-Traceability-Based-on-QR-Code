@@ -116,6 +116,8 @@ lib/
 - Logistics route detail cards now truncate long checkpoint labels cleanly on smaller mobile screens.
 - The processor inventory view supports scrolling when demo data contains many batches.
 - Biometric login is enabled by ticking the option on the login screen and completing a successful login once; users do not need to configure it from inside the dashboard first.
+- Password recovery uses an email-validated bottom sheet with request, error, loading, and success states.
+- Operational dashboards place confirmed logout on the AppBar left and direct Profile access beside the Assistant icon on the right.
 - Production or phone-demo builds should point to the real backend origin with `--dart-define=API_ORIGIN=...`.
 
 For broader project context, see the root [README](../../README.md).

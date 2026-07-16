@@ -16,6 +16,7 @@ import '../../services/auth_session_service.dart';
 import '../../services/profile_image_service.dart';
 import '../../services/role_assistant_context_builder.dart';
 import '../../services/role_assistant_session_controller.dart';
+import '../../widgets/profile_avatar.dart';
 import '../../widgets/role_assistant_page.dart';
 import 'widgets/dashboard_widgets.dart';
 
@@ -232,17 +233,9 @@ class _ProcessorDashboardState extends State<ProcessorDashboard> {
     );
   }
 
-  void _handleAccountAction(DashboardAccountAction action) {
-    switch (action) {
-      case DashboardAccountAction.profile:
-        _openProfile();
-        return;
-      case DashboardAccountAction.assistant:
-        _openAssistantPage();
-        return;
-      case DashboardAccountAction.logout:
-        _logout();
-        return;
+  Future<void> _confirmLogout() async {
+    if (await showLogoutConfirmation(context)) {
+      await _logout();
     }
   }
 
@@ -1431,10 +1424,15 @@ class _ProcessorDashboardState extends State<ProcessorDashboard> {
           Color(0xFF2E7D32),
           Color(0xFF43A047),
         ],
+        leading: DashboardLogoutButton(onPressed: _confirmLogout),
         actions: [
           DashboardAppBarActions(
             onAssistant: _openAssistantPage,
-            onSelected: _handleAccountAction,
+            onProfile: _openProfile,
+            profileImagePath: _userData['profile_image'],
+            profileImageVersion: _profileImageVersion,
+            displayName: (_userData['name'] ?? 'Processor').toString(),
+            accentColor: const Color(0xFF2E7D32),
           ),
         ],
       ),
@@ -1982,22 +1980,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                       ]
                                     : null,
                               ),
-                              child: CircleAvatar(
-                                radius: 50,
-                                backgroundColor: const Color(0xFF2E7D32)
-                                    .withValues(alpha: 0.1),
-                                backgroundImage: backgroundImage,
-                                onBackgroundImageError: backgroundImage != null
-                                    ? (e, s) => debugPrint(
-                                        'Profile image load error: $e')
-                                    : null,
-                                child: backgroundImage == null
-                                    ? const Text("AP",
-                                        style: TextStyle(
-                                            fontSize: 30,
-                                            fontWeight: FontWeight.bold,
-                                            color: Color(0xFF2E7D32)))
-                                    : null,
+                              child: ProfileAvatar(
+                                displayName: (_userData['name'] ?? 'Processor')
+                                    .toString(),
+                                accentColor: const Color(0xFF2E7D32),
+                                imageProvider: backgroundImage,
+                                size: 100,
                               ),
                             ),
                             if (_isEditing)

@@ -15,8 +15,13 @@ COMPOSE_FILE="${COMPOSE_FILE:-deploy/compose/docker-compose.prod.yml}"
 ENV_FILE="$DEPLOY_DIR/.env"
 PREVIOUS_IMAGE=""
 DEPLOY_SUCCEEDED=false
+STORAGE_PROBE=""
 
 cleanup() {
+  if [[ -n "$STORAGE_PROBE" ]]; then
+    docker exec halaltrack_app_prod rm -f -- "/var/www/storage/app/public/$STORAGE_PROBE" \
+      >/dev/null 2>&1 || true
+  fi
   unset GHCR_TOKEN
   rm -f -- "$TOKEN_FILE"
   docker logout ghcr.io >/dev/null 2>&1 || true
@@ -83,6 +88,11 @@ compose up -d app nginx caddy
 compose exec -T app php artisan migrate --force
 
 curl --fail --silent --show-error --retry 12 --retry-delay 5 http://127.0.0.1:8080/up >/dev/null
+STORAGE_PROBE="halaltrack-storage-probe-${RANDOM}-${RANDOM}.txt"
+printf 'halaltrack-storage-ok' \
+  | docker exec -i halaltrack_app_prod sh -lc "cat >'/var/www/storage/app/public/$STORAGE_PROBE'"
+[[ "$(curl --fail --silent --show-error "http://127.0.0.1:8080/storage/$STORAGE_PROBE")" == \
+  "halaltrack-storage-ok" ]]
 for _ in $(seq 1 12); do
   if [[ "$(docker inspect --format '{{.State.Health.Status}}' halaltrack_caddy_prod 2>/dev/null || true)" == healthy ]]; then
     break

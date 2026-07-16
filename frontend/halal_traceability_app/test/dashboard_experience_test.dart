@@ -90,6 +90,56 @@ void main() {
     expect(result, isTrue);
   });
 
+  testWidgets('profile is direct and logout requires confirmation',
+      (tester) async {
+    var profileOpened = false;
+    var assistantOpened = false;
+    bool? logoutConfirmed;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          appBar: GradientAppBar(
+            title: 'Batches',
+            gradientColors: const [Colors.green, Colors.teal],
+            leading: DashboardLogoutButton(
+              onPressed: () async {
+                logoutConfirmed = await showLogoutConfirmation(
+                  tester.element(find.text('Batches')),
+                );
+              },
+            ),
+            actions: [
+              DashboardAppBarActions(
+                onAssistant: () => assistantOpened = true,
+                onProfile: () => profileOpened = true,
+                profileImagePath: null,
+                profileImageVersion: 1,
+                displayName: 'Ali Processor',
+                accentColor: Colors.green,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.byTooltip('Open profile'));
+    expect(profileOpened, isTrue);
+
+    await tester.tap(find.byTooltip('Open AI Assistant'));
+    expect(assistantOpened, isTrue);
+
+    await tester.tap(find.byTooltip('Log out'));
+    await tester.pumpAndSettle();
+    expect(find.text('Log out of HalalTrack?'), findsOneWidget);
+    expect(logoutConfirmed, isNull);
+
+    await tester.tap(find.widgetWithText(FilledButton, 'Log out'));
+    await tester.pumpAndSettle();
+    expect(logoutConfirmed, isTrue);
+  });
+
   testWidgets('assistant conversation remains when the current page changes',
       (tester) async {
     Widget buildSheet(String screen) {

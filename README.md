@@ -59,7 +59,7 @@ The Android app keeps each operational role focused on its most-used workspaces:
 | `logistics` | Routes, Scan, Incidents |
 | `retailer` | Incoming, Receive, Inventory, Reports |
 
-Profile settings, the role AI Assistant, and secure logout are available from the account menu. The Assistant is also available from the AppBar on the three operational dashboards and supported batch or route detail screens.
+The AppBar keeps these actions explicit: logout is on the left and requires confirmation; the AI Assistant and profile avatar are on the right, and the avatar opens Profile directly. The Assistant is also available on supported batch or route detail screens.
 
 Checkpoint submission, retailer acceptance or rejection, and incident reporting show a review dialog before data is sent. List workspaces use explicit loading, empty, unavailable, retry, pull-to-refresh, and last-updated states; failed API calls do not substitute demo records.
 

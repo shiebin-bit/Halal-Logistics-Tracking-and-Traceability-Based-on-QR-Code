@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../config.dart';
 import '../services/auth_session_service.dart';
+import '../widgets/forgot_password_sheet.dart';
 
 /// Sign-in screen with remember-me, biometric unlock, and lockout protection.
 class LoginScreen extends StatefulWidget {
@@ -428,7 +429,7 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
-  Future<void> _requestPasswordReset(String email) async {
+  Future<PasswordResetResult> _requestPasswordReset(String email) async {
     final response = await http.post(
       Uri.parse('$apiBaseUrl/forgot-password'),
       headers: {'Accept': 'application/json'},
@@ -443,86 +444,17 @@ class _LoginScreenState extends State<LoginScreen> {
       }
     } catch (_) {}
 
-    if (!mounted) return;
-
-    if (response.statusCode == 200) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(message),
-          backgroundColor: Colors.green,
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-    } else {
-      _showError(message);
-    }
+    return PasswordResetResult(
+      success: response.statusCode == 200,
+      message: message,
+    );
   }
 
-  void _showForgotPasswordDialog() {
-    final controller =
-        TextEditingController(text: _emailController.text.trim());
-
-    showDialog<void>(
-      context: context,
-      builder: (context) {
-        bool submitting = false;
-
-        return StatefulBuilder(
-          builder: (context, setStateDialog) {
-            return AlertDialog(
-              title: const Text('Reset Password'),
-              content: TextField(
-                controller: controller,
-                keyboardType: TextInputType.emailAddress,
-                decoration: const InputDecoration(
-                  labelText: 'Corporate Email',
-                  hintText: 'name@company.com',
-                ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: submitting ? null : () => Navigator.pop(context),
-                  child: const Text('Cancel'),
-                ),
-                ElevatedButton(
-                  onPressed: submitting
-                      ? null
-                      : () async {
-                          final email = controller.text.trim();
-                          if (!email.contains('@')) {
-                            _showError('Please enter a valid email address.');
-                            return;
-                          }
-
-                          setStateDialog(() => submitting = true);
-                          try {
-                            await _requestPasswordReset(email);
-                            if (context.mounted) {
-                              Navigator.pop(context);
-                            }
-                          } catch (_) {
-                            _showError(
-                              'Unable to process reset now. Please contact Admin.',
-                            );
-                          } finally {
-                            if (mounted) {
-                              setStateDialog(() => submitting = false);
-                            }
-                          }
-                        },
-                  child: submitting
-                      ? const SizedBox(
-                          height: 16,
-                          width: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Text('Send Link'),
-                ),
-              ],
-            );
-          },
-        );
-      },
+  void _showForgotPasswordSheet() {
+    showForgotPasswordSheet(
+      context,
+      initialEmail: _emailController.text.trim(),
+      onSubmit: _requestPasswordReset,
     );
   }
 
@@ -778,7 +710,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                   ],
                                 ),
                                 TextButton(
-                                  onPressed: _showForgotPasswordDialog,
+                                  onPressed: _showForgotPasswordSheet,
                                   child: Text(
                                     "Forgot Password?",
                                     style: TextStyle(
