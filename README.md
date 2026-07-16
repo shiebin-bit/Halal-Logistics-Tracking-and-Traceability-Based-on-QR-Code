@@ -83,14 +83,28 @@ Instead of treating traceability as a static record, the platform captures actua
 Flutter App / Browser
         |
         v
+https://halaltrack.shiebindev.com
+        |
+        v
+Cloudflare DNS-only
+        |
+        v
+GCP static IPv4
+        |
+        v
+ Caddy (HTTPS)
+        |
+        v
      Nginx
         |
         v
  Laravel API
         |
         v
-    MariaDB
+    MariaDB  ---- daily backup ----> Cloud Storage
 ```
+
+Production runs continuously on a Google Compute Engine VM in `asia-southeast1-b`. Cloudflare provides DNS only; HalalTrack no longer depends on a Cloudflare Tunnel or a developer computer remaining online.
 
 Repository layout:
 
@@ -102,22 +116,17 @@ FYP_project/
 │   └── halal_traceability_api/
 ├── deploy/
 │   ├── compose/
+│   ├── gcp/
 │   └── README.md
 ├── frontend/
 │   └── halal_traceability_app/
-├── documentation/
-│   ├── database/
-│   ├── deployment/
-│   ├── proposals/
-│   ├── reports/
-│   └── README.md
 ├── docker-compose.yml
 └── docker-compose.dev.yml
 ```
 
 ## Current State
 
-The project is already in a strong demo-ready state.
+The project is demo-ready and the production backend is live on Google Compute Engine.
 
 Implemented:
 
@@ -142,24 +151,32 @@ Implemented:
 - processor inventory scrolling fix for longer demo data lists
 - Dockerized local backend stack
 - backend CI, frontend CI, backend image build, and GCE CD workflow
+- static production IPv4 with Cloudflare DNS-only routing
+- Caddy-managed HTTPS in front of the internal Nginx and Laravel services
+- private MariaDB networking with persistent Docker volumes
+- daily database and uploaded-file backups to Cloud Storage
+- GitHub OIDC, Workload Identity Federation, and IAP-based deployment without a stored GCP JSON key
 
-Still production-facing work:
+Production status:
 
-- provision the GCP project and GCE VM using the checked-in deployment scripts
-- export the current Docker-volume demo data and complete the DNS cutover
-- harden or remove demo-only shortcuts before real release
+- public API: `https://halaltrack.shiebindev.com`
+- compute zone: `asia-southeast1-b`
+- deployment: immutable GHCR `sha-*` image through GitHub Actions
+- availability: independent of the local development computer and Docker Desktop
+- backups: scheduled daily at `02:00` Asia/Kuala Lumpur time with 14-day Cloud Storage retention
+- monitoring: HTTPS uptime check on `/up`
+
+Remaining release hardening:
+
+- remove or tighten demo-only shortcuts before a real public launch
+- continue periodic backup restore drills and credential rotation
+- review dependency and security alerts before production releases
 
 Important scope note:
 
 - the current map is a real geographic map based on stored checkpoint coordinates
 - it does not require Google Maps API keys
 - it is not continuous live GPS streaming; route updates happen when checkpoints are submitted
-
-Detailed status:
-
-- [AI Assistant And System Verification Report](documentation/reports/ai_assistant_and_system_verification_report.md)
-- [Current Improvement Roadmap](documentation/reports/current_improvement_roadmap.md)
-- [Requirements Completion Report](documentation/reports/requirements_completion_report.md)
 
 ## Quick Start
 
@@ -183,16 +200,16 @@ Local services:
 - API: `http://127.0.0.1:8000`
 - MariaDB host port: `3308`
 
-Public API origin retained during the Cloudflare Tunnel to GCE cutover:
+Production API origin:
 
 - API origin: `https://halaltrack.shiebindev.com`
 - Public batches endpoint: `https://halaltrack.shiebindev.com/api/public/batches`
 
-Seed note:
+Data note:
 
-- `documentation/database/halaltrack_db.sql` is the Docker initialization dump for fresh MariaDB volumes
-- it includes map-friendly demo data for `ali@processor.com`, `driver@logistics.com`, `manager@retailer.com`, and `admin@halalchain.my`
-- if a database volume already exists, editing the SQL file alone will not update the running database until you recreate the volume or patch the live DB
+- the current production database and migrated development volume contain the presentation demo accounts and route data
+- a fresh MariaDB volume does not recreate the migrated demo dataset automatically; run the Laravel migrations, then seed or import the data required for that environment
+- changing migrations or seed files does not update an existing database volume until the relevant migration, seeder, or import is executed
 
 Optional bind-mount development mode:
 
@@ -248,7 +265,8 @@ Current local validation completed in this repository:
 Business logic status:
 
 - the core multi-role demo flows are implemented and locally runnable
-- the remaining incomplete items are production-facing infrastructure and rollout items, not the main FYP business workflows
+- the GCE infrastructure migration and DNS cutover are complete
+- remaining work is release hardening and ongoing operations, not the main FYP business workflows
 
 ## CI/CD
 
@@ -275,7 +293,7 @@ Image publishing note:
 
 ## Demo Accounts
 
-Local demo accounts available for presentation:
+Demo accounts available in the migrated production dataset and current presentation environment:
 
 - `admin@halalchain.my`
 - `ali@processor.com`
@@ -285,20 +303,17 @@ Local demo accounts available for presentation:
 Notes:
 
 - public consumer traceability does not require login
-- the seeded demo database includes checkpoint-rich shipment routes for the main demo accounts above
+- the migrated demo database includes checkpoint-rich shipment routes for the main demo accounts above
+- credentials are managed outside this README and must not be committed
 - local demo mode still includes limited shortcuts for testing speed
 - production rollout should tighten or remove those bypasses
 
 ## Documentation
 
-- [AI Assistant And System Verification Report](documentation/reports/ai_assistant_and_system_verification_report.md)
-- [Enterprise System Explanation Report](documentation/reports/halaltrack_enterprise_report.md)
-- [Documentation Index](documentation/README.md)
-- [Deployment Guide](documentation/deployment/vps_docker_nginx_github_actions_deployment_guide.md)
-- [Requirements Completion Report](documentation/reports/requirements_completion_report.md)
-- [System Fix Log and Readiness Review](documentation/reports/system_fix_log_and_readiness_review.md)
-- [Production Readiness Security Audit](documentation/reports/production_readiness_security_audit.md)
-- [Live Shipment Map Proposal](documentation/proposals/live_shipment_map_proposal.md)
+- [Google Compute Engine Deployment Runbook](deploy/gcp/README.md)
+- [Deployment Assets Overview](deploy/README.md)
+- [Backend Guide](backend/halal_traceability_api/README.md)
+- [Flutter App Guide](frontend/halal_traceability_app/README.md)
 
 ## Notes
 
