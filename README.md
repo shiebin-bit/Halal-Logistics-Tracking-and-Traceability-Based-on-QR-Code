@@ -58,10 +58,13 @@ The Android app keeps each operational role focused on its most-used workspaces:
 | `processor` | Batches, Create, Reports |
 | `logistics` | Routes, Scan, Incidents |
 | `retailer` | Incoming, Receive, Inventory, Reports |
+| `admin` | Overview, Approvals, Batches, Incidents |
 
-The AppBar keeps these actions explicit: logout is on the left and requires confirmation; the AI Assistant and profile avatar are on the right, and the avatar opens Profile directly. The Assistant is also available on supported batch or route detail screens.
+The AppBar keeps these actions explicit: logout is on the left and requires confirmation, while the profile avatar on the right opens Profile directly. Processor, logistics, and retailer workspaces also show the read-only AI Assistant shortcut beside Profile and on supported detail screens. Admin does not expose the Assistant because its broader governance data is outside the current role-context boundary.
 
 Checkpoint submission, retailer acceptance or rejection, and incident reporting show a review dialog before data is sent. List workspaces use explicit loading, empty, unavailable, retry, pull-to-refresh, and last-updated states; failed API calls do not substitute demo records.
+
+The public consumer workspace debounces search requests, ignores stale responses, supports explicit retry and refresh states, and reports verification from the latest public batch detail. It only displays a verified result when the halal status is compliant and the certificate is active; unavailable or concerning data is labelled accordingly. QR scans stop after the first result, and the UI does not claim to submit issue reports or perform blockchain verification when no such backend capability exists.
 
 ### AI Assistant data boundary
 
@@ -165,7 +168,8 @@ Implemented:
 - lightweight admin reporting and certificate governance views
 - session-scoped Gemini role assistant for `processor`, `logistics`, and `retailer`
 - authenticated cross-page AI context with source labels, active-record lookup, and current-month summaries through the backend proxy
-- persistent bottom navigation for the processor, logistics, and retailer operational workspaces
+- persistent bottom navigation for the admin, processor, logistics, and retailer operational workspaces
+- truth-based consumer verification status, debounced public search, and single-result QR scanner handling
 - confirmation summaries for checkpoint, receiving, rejection, and incident submissions
 - consistent retry, refresh, last-updated, accessibility semantics, and reduced-motion behavior across shared dashboard components
 - Brevo SMTP configuration and live email smoke test

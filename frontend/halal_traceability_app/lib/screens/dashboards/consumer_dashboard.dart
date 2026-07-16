@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:intl/intl.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
@@ -7,8 +9,10 @@ import 'package:image_picker/image_picker.dart';
 
 import '../../config.dart';
 import '../../services/batch_route_mapper.dart';
+import '../../services/consumer_verification_service.dart';
 import '../../services/qr_payload_service.dart';
 import '../../widgets/route_map_card.dart';
+import 'widgets/dashboard_widgets.dart';
 
 /// Public consumer screen for batch lookup and authenticity verification.
 class ConsumerDashboard extends StatefulWidget {
@@ -22,23 +26,27 @@ class _ConsumerDashboardState extends State<ConsumerDashboard> {
   // --- CONTROLLERS ---
   final TextEditingController _searchController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
+  Timer? _searchDebounce;
 
   // --- STATE VARIABLES ---
   final List<dynamic> _batches = [];
-  bool _isLoading = false;
+  bool _isInitialLoading = false;
+  bool _isLoadingMore = false;
   bool _hasMore = true;
   int _page = 1;
   String _searchQuery = "";
+  String? _loadError;
+  DateTime? _updatedAt;
+  int _requestGeneration = 0;
 
   @override
   void initState() {
     super.initState();
-    _fetchBatches();
+    _fetchBatches(refresh: true);
 
     // Pagination Listener
     _scrollController.addListener(() {
-      if (_scrollController.position.pixels ==
-          _scrollController.position.maxScrollExtent) {
+      if (_scrollController.position.extentAfter < 240) {
         _fetchBatches();
       }
     });
@@ -48,51 +56,92 @@ class _ConsumerDashboardState extends State<ConsumerDashboard> {
   void dispose() {
     _searchController.dispose();
     _scrollController.dispose();
+    _searchDebounce?.cancel();
     super.dispose();
   }
 
   // --- FETCH DATA ---
   Future<void> _fetchBatches({bool refresh = false}) async {
-    if (_isLoading) return;
+    if (!refresh && (_isLoadingMore || !_hasMore)) return;
+
+    final generation = refresh ? ++_requestGeneration : _requestGeneration;
+    final requestedPage = refresh ? 1 : _page;
     if (refresh) {
       setState(() {
         _page = 1;
         _hasMore = true;
-        _batches.clear();
+        _isInitialLoading = _batches.isEmpty;
+        _loadError = null;
       });
+    } else {
+      setState(() => _isLoadingMore = true);
     }
 
-    if (!_hasMore) return;
-
-    setState(() => _isLoading = true);
-
     try {
-      final uri =
-          Uri.parse('$baseUrl/public/batches?page=$_page&search=$_searchQuery');
+      final uri = Uri.parse('$baseUrl/public/batches').replace(
+        queryParameters: {
+          'page': '$requestedPage',
+          if (_searchQuery.trim().isNotEmpty) 'search': _searchQuery.trim(),
+        },
+      );
       final response =
           await http.get(uri, headers: {'Accept': 'application/json'});
 
-      if (response.statusCode == 200) {
-        final data = jsonDecode(response.body);
-        final List newItems = data['data'];
-
-        setState(() {
-          _batches.addAll(newItems);
-          _page++;
-          if (newItems.length < 10) _hasMore = false;
-          _isLoading = false;
-        });
-      } else {
-        setState(() => _isLoading = false);
+      if (generation != _requestGeneration || !mounted) return;
+      if (response.statusCode != 200) {
+        throw Exception('The verification service returned an error.');
       }
-    } catch (e) {
-      setState(() => _isLoading = false);
+
+      final data = jsonDecode(response.body) as Map<String, dynamic>;
+      final newItems = (data['data'] as List?) ?? const [];
+      final currentPage = (data['current_page'] as num?)?.toInt();
+      final lastPage = (data['last_page'] as num?)?.toInt();
+      setState(() {
+        if (refresh) {
+          _batches
+            ..clear()
+            ..addAll(newItems);
+        } else {
+          final existingIds = _batches.map((item) => item['id']).toSet();
+          _batches.addAll(
+            newItems.where((item) => !existingIds.contains(item['id'])),
+          );
+        }
+        _page = requestedPage + 1;
+        _hasMore = currentPage != null && lastPage != null
+            ? currentPage < lastPage
+            : newItems.length >= 10;
+        _loadError = null;
+        _updatedAt = DateTime.now();
+      });
+    } catch (_) {
+      if (generation != _requestGeneration || !mounted) return;
+      setState(() {
+        _loadError =
+            'Unable to load public verification data. Check your connection and try again.';
+      });
+    } finally {
+      if (generation == _requestGeneration && mounted) {
+        setState(() {
+          _isInitialLoading = false;
+          _isLoadingMore = false;
+        });
+      }
     }
   }
 
   // --- ACTIONS ---
   void _onSearchChanged(String value) {
     setState(() => _searchQuery = value);
+    _searchDebounce?.cancel();
+    _searchDebounce = Timer(
+      const Duration(milliseconds: 400),
+      () => _fetchBatches(refresh: true),
+    );
+  }
+
+  void _submitSearch() {
+    _searchDebounce?.cancel();
     _fetchBatches(refresh: true);
   }
 
@@ -113,7 +162,8 @@ class _ConsumerDashboardState extends State<ConsumerDashboard> {
 
     if (mounted) {
       _searchController.text = batchId;
-      _onSearchChanged(batchId);
+      setState(() => _searchQuery = batchId);
+      _submitSearch();
     }
   }
 
@@ -134,6 +184,7 @@ class _ConsumerDashboardState extends State<ConsumerDashboard> {
         backgroundColor: Colors.transparent,
         elevation: 0,
         leading: IconButton(
+          tooltip: 'Back to sign in',
           icon: const Icon(Icons.arrow_back_ios, color: Colors.white),
           onPressed: () => Navigator.pop(context),
         ),
@@ -142,6 +193,7 @@ class _ConsumerDashboardState extends State<ConsumerDashboard> {
         centerTitle: true,
         actions: [
           IconButton(
+            tooltip: 'Refresh public batches',
             icon: const Icon(Icons.refresh, color: Colors.white),
             onPressed: () => _fetchBatches(refresh: true),
           )
@@ -186,16 +238,16 @@ class _ConsumerDashboardState extends State<ConsumerDashboard> {
               children: [
                 const SizedBox(height: 10),
                 const Icon(Icons.verified_user_outlined,
-                    size: 80, color: Colors.white),
-                const SizedBox(height: 10),
+                    size: 58, color: Colors.white),
+                const SizedBox(height: 8),
                 const Text("Trace Your Food Journey",
                     style: TextStyle(
-                        fontSize: 26,
+                        fontSize: 23,
                         fontWeight: FontWeight.bold,
                         color: Colors.white)),
                 const Text("Verify Halal Authenticity & Logistics Safety",
                     style: TextStyle(color: Colors.white70, fontSize: 14)),
-                const SizedBox(height: 30),
+                const SizedBox(height: 20),
 
                 // --- SEARCH BAR ---
                 Padding(
@@ -215,6 +267,9 @@ class _ConsumerDashboardState extends State<ConsumerDashboard> {
                     child: TextField(
                       controller: _searchController,
                       onChanged: _onSearchChanged,
+                      onSubmitted: (_) => _submitSearch(),
+                      textInputAction: TextInputAction.search,
+                      autocorrect: false,
                       decoration: InputDecoration(
                         hintText: "Enter Batch ID (e.g., B-2025-001)",
                         hintStyle: TextStyle(color: Colors.grey[400]),
@@ -224,6 +279,7 @@ class _ConsumerDashboardState extends State<ConsumerDashboard> {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             IconButton(
+                              tooltip: 'Scan batch QR code',
                               icon: const Icon(Icons.qr_code_scanner,
                                   color: Color(0xFF1B5E20)),
                               onPressed: _scanQR,
@@ -231,9 +287,10 @@ class _ConsumerDashboardState extends State<ConsumerDashboard> {
                             Container(
                                 height: 30, width: 1, color: Colors.grey[300]),
                             IconButton(
+                              tooltip: 'Search batches',
                               icon: const Icon(Icons.search,
                                   color: Color(0xFF1B5E20)),
-                              onPressed: () => _fetchBatches(refresh: true),
+                              onPressed: _submitSearch,
                             ),
                             const SizedBox(width: 8),
                           ],
@@ -255,47 +312,7 @@ class _ConsumerDashboardState extends State<ConsumerDashboard> {
                           topLeft: Radius.circular(30),
                           topRight: Radius.circular(30)),
                     ),
-                    child: _batches.isEmpty && !_isLoading
-                        ? Center(
-                            child: Column(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                Icon(Icons.search_off,
-                                    size: 60, color: Colors.grey[300]),
-                                const SizedBox(height: 10),
-                                Text("No batches found.",
-                                    style: TextStyle(color: Colors.grey[500]))
-                              ]))
-                        : ListView.builder(
-                            controller: _scrollController,
-                            padding: const EdgeInsets.all(20),
-                            itemCount: _batches.length + (_hasMore ? 1 : 0),
-                            itemBuilder: (context, index) {
-                              if (index == _batches.length) {
-                                return const Center(
-                                    child: Padding(
-                                        padding: EdgeInsets.all(10),
-                                        child: CircularProgressIndicator()));
-                              }
-                              return TweenAnimationBuilder<double>(
-                                key: ValueKey(_batches[index]['id']),
-                                tween: Tween(begin: 0.0, end: 1.0),
-                                duration:
-                                    Duration(milliseconds: 300 + (index * 50)),
-                                curve: Curves.easeOutCubic,
-                                builder: (context, value, child) {
-                                  return Opacity(
-                                    opacity: value,
-                                    child: Transform.translate(
-                                      offset: Offset(0, 30 * (1 - value)),
-                                      child: child,
-                                    ),
-                                  );
-                                },
-                                child: _buildBatchCard(_batches[index]),
-                              );
-                            },
-                          ),
+                    child: _buildBatchResults(),
                   ),
                 ),
               ],
@@ -306,11 +323,151 @@ class _ConsumerDashboardState extends State<ConsumerDashboard> {
     );
   }
 
+  Widget _buildBatchResults() {
+    if (_isInitialLoading && _batches.isEmpty) {
+      return const ShimmerLoader(itemCount: 4);
+    }
+
+    if (_loadError != null && _batches.isEmpty) {
+      return OperationalStateCard(
+        icon: Icons.cloud_off_rounded,
+        title: 'Verification service unavailable',
+        message: _loadError!,
+        onRetry: () => _fetchBatches(refresh: true),
+      );
+    }
+
+    if (_batches.isEmpty) {
+      final hasQuery = _searchQuery.trim().isNotEmpty;
+      return Center(
+        child: SingleChildScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.all(28),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                hasQuery ? Icons.search_off_rounded : Icons.qr_code_rounded,
+                size: 58,
+                color: Colors.grey[350],
+              ),
+              const SizedBox(height: 14),
+              Text(
+                hasQuery ? 'No matching batch found' : 'No public batches yet',
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              const SizedBox(height: 8),
+              Text(
+                hasQuery
+                    ? 'Check the batch ID or scan the QR code on the package.'
+                    : 'Scan a HalalTrack QR code to verify a product.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Colors.grey[600]),
+              ),
+              const SizedBox(height: 20),
+              FilledButton.icon(
+                onPressed: _scanQR,
+                icon: const Icon(Icons.qr_code_scanner_rounded),
+                label: const Text('Scan QR code'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    return RefreshIndicator(
+      onRefresh: () => _fetchBatches(refresh: true),
+      child: ListView.builder(
+        controller: _scrollController,
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
+        itemCount: _batches.length + 1 + (_isLoadingMore ? 1 : 0),
+        itemBuilder: (context, index) {
+          if (index == 0) {
+            if (_loadError == null) {
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: DataFreshnessLabel(updatedAt: _updatedAt),
+              );
+            }
+            return Container(
+              margin: const EdgeInsets.only(bottom: 12),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFFF7ED),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.warning_amber_rounded,
+                      color: Color(0xFFB45309)),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      _loadError!,
+                      style: const TextStyle(
+                        color: Color(0xFF92400E),
+                        fontSize: 12,
+                      ),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () => _fetchBatches(refresh: true),
+                    child: const Text('Retry'),
+                  ),
+                ],
+              ),
+            );
+          }
+
+          final batchIndex = index - 1;
+          if (batchIndex == _batches.length) {
+            return const Center(
+              child: Padding(
+                padding: EdgeInsets.all(12),
+                child: CircularProgressIndicator(),
+              ),
+            );
+          }
+
+          final card = _buildBatchCard(_batches[batchIndex]);
+          if (reduceMotion) return card;
+          return TweenAnimationBuilder<double>(
+            key: ValueKey(_batches[batchIndex]['id']),
+            tween: Tween(begin: 0, end: 1),
+            duration: const Duration(milliseconds: 220),
+            curve: Curves.easeOutCubic,
+            builder: (context, value, child) => Opacity(
+              opacity: value,
+              child: Transform.translate(
+                offset: Offset(0, 18 * (1 - value)),
+                child: child,
+              ),
+            ),
+            child: card,
+          );
+        },
+      ),
+    );
+  }
+
   // --- WIDGET: BATCH CARD ---
   Widget _buildBatchCard(Map<String, dynamic> item) {
-    Color statusColor = Colors.orange;
-    if (item['status'] == 'Ready') statusColor = Colors.green;
-    if (item['status'] == 'In Transit') statusColor = Colors.blue;
+    final status = (item['status'] ?? 'Unknown').toString();
+    final normalizedStatus = status.toLowerCase();
+    final statusColor = normalizedStatus.contains('revoked') ||
+            normalizedStatus.contains('invalid') ||
+            normalizedStatus.contains('rejected')
+        ? const Color(0xFFC62828)
+        : normalizedStatus.contains('delivered')
+            ? const Color(0xFF2E7D32)
+            : normalizedStatus.contains('transit')
+                ? const Color(0xFF1565C0)
+                : normalizedStatus.contains('qr')
+                    ? const Color(0xFF6C63FF)
+                    : const Color(0xFFEF6C00);
 
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
@@ -365,7 +522,7 @@ class _ConsumerDashboardState extends State<ConsumerDashboard> {
                         decoration: BoxDecoration(
                             color: statusColor.withValues(alpha: 0.1),
                             borderRadius: BorderRadius.circular(4)),
-                        child: Text((item['status'] ?? '').toUpperCase(),
+                        child: Text(status.toUpperCase(),
                             style: TextStyle(
                                 fontSize: 10,
                                 fontWeight: FontWeight.bold,
@@ -400,6 +557,8 @@ class ConsumerBatchDetailScreen extends StatefulWidget {
 class _ConsumerBatchDetailScreenState extends State<ConsumerBatchDetailScreen> {
   late Map<String, dynamic> _batchData;
   bool _isLoadingDetail = true;
+  bool _hasCurrentDetail = false;
+  String? _detailError;
 
   @override
   void initState() {
@@ -411,8 +570,19 @@ class _ConsumerBatchDetailScreenState extends State<ConsumerBatchDetailScreen> {
   Future<void> _fetchBatchDetail() async {
     final batchId = (_batchData['batch_id'] ?? '').toString();
     if (batchId.isEmpty) {
-      setState(() => _isLoadingDetail = false);
+      setState(() {
+        _isLoadingDetail = false;
+        _hasCurrentDetail = false;
+        _detailError = 'This batch does not contain a valid batch ID.';
+      });
       return;
+    }
+
+    if (mounted) {
+      setState(() {
+        _isLoadingDetail = true;
+        _detailError = null;
+      });
     }
 
     try {
@@ -427,11 +597,20 @@ class _ConsumerBatchDetailScreenState extends State<ConsumerBatchDetailScreen> {
         if (batch != null && mounted) {
           setState(() {
             _batchData = batch;
+            _hasCurrentDetail = true;
           });
         }
+      } else {
+        throw Exception('Unable to confirm current batch details.');
       }
     } catch (_) {
-      // Keep the initial payload for graceful fallback if detail loading fails.
+      if (mounted) {
+        setState(() {
+          _hasCurrentDetail = false;
+          _detailError =
+              'Current verification details are unavailable. The list snapshot below may be out of date.';
+        });
+      }
     } finally {
       if (mounted) {
         setState(() => _isLoadingDetail = false);
@@ -458,10 +637,42 @@ class _ConsumerBatchDetailScreenState extends State<ConsumerBatchDetailScreen> {
             ],
           ),
         ),
-        body: TabBarView(
+        body: Column(
           children: [
-            _buildDetailsTab(context),
-            _buildTimelineTab(),
+            if (_detailError != null)
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.fromLTRB(16, 10, 10, 10),
+                color: const Color(0xFFFFF7ED),
+                child: Row(
+                  children: [
+                    const Icon(Icons.warning_amber_rounded,
+                        color: Color(0xFFB45309)),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        _detailError!,
+                        style: const TextStyle(
+                          color: Color(0xFF92400E),
+                          fontSize: 12,
+                        ),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: _isLoadingDetail ? null : _fetchBatchDetail,
+                      child: const Text('Retry'),
+                    ),
+                  ],
+                ),
+              ),
+            Expanded(
+              child: TabBarView(
+                children: [
+                  _buildDetailsTab(context),
+                  _buildTimelineTab(),
+                ],
+              ),
+            ),
           ],
         ),
       ),
@@ -470,6 +681,22 @@ class _ConsumerBatchDetailScreenState extends State<ConsumerBatchDetailScreen> {
 
   // --- TAB 1: PRODUCT DETAILS ---
   Widget _buildDetailsTab(BuildContext context) {
+    final verification = ConsumerVerificationService.evaluate(
+      _batchData,
+      hasCurrentDetail: _hasCurrentDetail,
+    );
+    final verificationColor = _verificationColor(verification.level);
+    final verificationIcon = _verificationIcon(verification.level);
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final verificationMark = Container(
+      padding: const EdgeInsets.all(15),
+      decoration: BoxDecoration(
+        color: verificationColor.withValues(alpha: 0.1),
+        shape: BoxShape.circle,
+      ),
+      child: Icon(verificationIcon, color: verificationColor, size: 60),
+    );
+
     return SingleChildScrollView(
       padding: const EdgeInsets.all(20),
       child: Column(
@@ -482,50 +709,59 @@ class _ConsumerBatchDetailScreenState extends State<ConsumerBatchDetailScreen> {
               padding: const EdgeInsets.all(20),
               child: Column(
                 children: [
-                  TweenAnimationBuilder<double>(
-                    tween: Tween(begin: 0.8, end: 1.0),
-                    duration: const Duration(seconds: 1),
-                    curve: Curves.easeInOutSine,
-                    builder: (context, scale, child) {
-                      return Transform.scale(
-                        scale: scale,
-                        child: child,
-                      );
-                    },
-                    onEnd: () {
-                      // Note: We can't easily loop a Tween without a custom state/controller,
-                      // but this entrance pulse adds a nice initial effect.
-                    },
-                    child: Container(
-                      padding: const EdgeInsets.all(15),
-                      decoration: BoxDecoration(
-                        color: Colors.green.withValues(alpha: 0.1),
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(Icons.check_circle,
-                          color: Colors.green, size: 60),
+                  if (reduceMotion)
+                    verificationMark
+                  else
+                    TweenAnimationBuilder<double>(
+                      tween: Tween(begin: 0.9, end: 1.0),
+                      duration: const Duration(milliseconds: 220),
+                      curve: Curves.easeOutCubic,
+                      builder: (context, scale, child) =>
+                          Transform.scale(scale: scale, child: child),
+                      child: verificationMark,
+                    ),
+                  const SizedBox(height: 15),
+                  Text(
+                    verification.title.toUpperCase(),
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: verificationColor,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 16,
                     ),
                   ),
-                  const SizedBox(height: 15),
-                  const Text("OFFICIALLY VERIFIED",
-                      style: TextStyle(
-                          color: Colors.green,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 16)),
+                  const SizedBox(height: 8),
+                  Text(
+                    verification.message,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: Colors.grey[700], height: 1.4),
+                  ),
                   const SizedBox(height: 20),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                  Wrap(
+                    alignment: WrapAlignment.center,
+                    spacing: 10,
+                    runSpacing: 10,
                     children: [
                       _buildTrustBadge(
-                        "Halal Certified",
+                        _batchData['certificate_active'] == true
+                            ? "Certificate active"
+                            : "Certificate not confirmed",
                         Icons.verified,
-                        _batchData['halal_status'] == 'compliant' &&
-                                _batchData['certificate_active'] == true
+                        _batchData['certificate_active'] == true
                             ? Colors.green
                             : Colors.orange,
                       ),
                       _buildTrustBadge(
-                        "Freshness: ${_batchData['freshness_score'] ?? '100'}%",
+                        "Halal: ${_batchData['halal_status'] ?? 'unknown'}",
+                        Icons.fact_check_outlined,
+                        _batchData['halal_status'] == 'compliant'
+                            ? Colors.green
+                            : Colors.orange,
+                      ),
+                      _buildTrustBadge(
+                        _batchData['freshness_score'] == null
+                            ? "Freshness: N/A"
+                            : "Freshness: ${_batchData['freshness_score']}%",
                         Icons.eco,
                         Colors.teal,
                       ),
@@ -560,23 +796,51 @@ class _ConsumerBatchDetailScreenState extends State<ConsumerBatchDetailScreen> {
           SizedBox(
             width: double.infinity,
             child: OutlinedButton.icon(
-              icon: const Icon(Icons.warning_amber_rounded,
-                  color: Colors.black54),
-              label: const Text("Report an Issue",
-                  style: TextStyle(color: Colors.black54)),
+              icon: const Icon(Icons.copy_rounded),
+              label: const Text("Copy batch ID"),
               style: OutlinedButton.styleFrom(
                 padding: const EdgeInsets.symmetric(vertical: 14),
                 shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(12)),
               ),
-              onPressed: () {
-                _showReportDialog(context);
+              onPressed: () async {
+                final batchId = (_batchData['batch_id'] ?? '').toString();
+                await Clipboard.setData(ClipboardData(text: batchId));
+                if (!context.mounted) return;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text("Batch ID copied")),
+                );
               },
             ),
+          ),
+          const SizedBox(height: 12),
+          Text(
+            "If the package does not match these details, keep the batch ID "
+            "and contact the retailer or relevant halal authority.",
+            textAlign: TextAlign.center,
+            style: TextStyle(color: Colors.grey[600], height: 1.4),
           ),
         ],
       ),
     );
+  }
+
+  Color _verificationColor(ConsumerVerificationLevel level) {
+    return switch (level) {
+      ConsumerVerificationLevel.verified => Colors.green,
+      ConsumerVerificationLevel.attention => Colors.orange,
+      ConsumerVerificationLevel.investigation => Colors.redAccent,
+      ConsumerVerificationLevel.unavailable => Colors.blueGrey,
+    };
+  }
+
+  IconData _verificationIcon(ConsumerVerificationLevel level) {
+    return switch (level) {
+      ConsumerVerificationLevel.verified => Icons.verified_rounded,
+      ConsumerVerificationLevel.attention => Icons.info_rounded,
+      ConsumerVerificationLevel.investigation => Icons.warning_rounded,
+      ConsumerVerificationLevel.unavailable => Icons.cloud_off_rounded,
+    };
   }
 
   Widget _buildTrustBadge(String label, IconData icon, Color color) {
@@ -594,36 +858,6 @@ class _ConsumerBatchDetailScreenState extends State<ConsumerBatchDetailScreen> {
           Text(label,
               style: TextStyle(
                   color: color, fontWeight: FontWeight.bold, fontSize: 12)),
-        ],
-      ),
-    );
-  }
-
-  void _showReportDialog(BuildContext context) {
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text("Report Issue"),
-        content: const Text(
-            "If this product's details don't match the physical package or it looks suspicious, please let us know so we can investigate the supply chain."),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text("Cancel"),
-          ),
-          ElevatedButton(
-            onPressed: () {
-              Navigator.pop(context);
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text("Issue reported. Thank you!")),
-              );
-            },
-            style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.redAccent,
-                foregroundColor: Colors.white),
-            child: const Text("Flag Product"),
-          ),
         ],
       ),
     );
@@ -728,7 +962,8 @@ class _ConsumerBatchDetailScreenState extends State<ConsumerBatchDetailScreen> {
         }),
         const SizedBox(height: 30),
         Center(
-          child: Text("Data secured via blockchain verification.",
+          child: Text(
+              "Verified against the signed QR and recorded checkpoints.",
               style: TextStyle(color: Colors.grey[400], fontSize: 11)),
         ),
       ],
@@ -888,6 +1123,24 @@ class QRScannerPage extends StatefulWidget {
 
 class _QRScannerPageState extends State<QRScannerPage> {
   final MobileScannerController controller = MobileScannerController();
+  bool _hasCompletedScan = false;
+
+  @override
+  void dispose() {
+    controller.dispose();
+    super.dispose();
+  }
+
+  Future<void> _completeWithCode(String code) async {
+    if (_hasCompletedScan || !mounted) return;
+    _hasCompletedScan = true;
+    try {
+      await controller.stop();
+    } catch (_) {
+      // The controller may already be stopped while leaving the scanner.
+    }
+    if (mounted) Navigator.pop(context, code);
+  }
 
   Future<void> _pickImageFromGallery() async {
     final ImagePicker picker = ImagePicker();
@@ -896,18 +1149,22 @@ class _QRScannerPageState extends State<QRScannerPage> {
     if (image != null) {
       final BarcodeCapture? capture = await controller.analyzeImage(image.path);
       if (capture != null && capture.barcodes.isNotEmpty) {
-        final String? code = capture.barcodes.first.rawValue;
-        if (code != null) {
-          if (!mounted) return;
-          controller.dispose();
-          Navigator.pop(context, code);
+        String? code;
+        for (final barcode in capture.barcodes) {
+          if (barcode.rawValue != null) {
+            code = barcode.rawValue;
+            break;
+          }
         }
-      } else {
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text("No QR code found in image")),
-        );
+        if (code != null) {
+          await _completeWithCode(code);
+          return;
+        }
       }
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text("No QR code found in image")),
+      );
     }
   }
 
@@ -936,7 +1193,7 @@ class _QRScannerPageState extends State<QRScannerPage> {
             child: IconButton(
               icon: const Icon(Icons.image, color: Colors.white),
               tooltip: "Upload from Gallery",
-              onPressed: _pickImageFromGallery,
+              onPressed: _hasCompletedScan ? null : _pickImageFromGallery,
             ),
           ),
           // Flashlight Button (FIXED)
@@ -956,7 +1213,9 @@ class _QRScannerPageState extends State<QRScannerPage> {
                   );
                 },
               ),
-              onPressed: () => controller.toggleTorch(),
+              tooltip: "Toggle flashlight",
+              onPressed:
+                  _hasCompletedScan ? null : () => controller.toggleTorch(),
             ),
           ),
         ],
@@ -966,11 +1225,10 @@ class _QRScannerPageState extends State<QRScannerPage> {
           MobileScanner(
             controller: controller,
             onDetect: (capture) {
-              final List<Barcode> barcodes = capture.barcodes;
-              for (final barcode in barcodes) {
-                if (barcode.rawValue != null) {
-                  controller.dispose();
-                  Navigator.pop(context, barcode.rawValue);
+              for (final barcode in capture.barcodes) {
+                final code = barcode.rawValue;
+                if (code != null) {
+                  unawaited(_completeWithCode(code));
                   break;
                 }
               }

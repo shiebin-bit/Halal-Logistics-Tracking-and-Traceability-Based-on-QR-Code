@@ -53,6 +53,49 @@ void main() {
     expect(find.text('Selected 1'), findsOneWidget);
   });
 
+  testWidgets('admin navigation exposes pending work badges', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          bottomNavigationBar: RoleBottomNavigation(
+            selectedIndex: 0,
+            accentColor: const Color(0xFF0F3460),
+            onDestinationSelected: (_) {},
+            items: const [
+              DashboardNavItem(
+                icon: Icons.dashboard_outlined,
+                selectedIcon: Icons.dashboard_rounded,
+                label: 'Overview',
+              ),
+              DashboardNavItem(
+                icon: Icons.how_to_reg_outlined,
+                selectedIcon: Icons.how_to_reg_rounded,
+                label: 'Approvals',
+                badge: 3,
+              ),
+              DashboardNavItem(
+                icon: Icons.inventory_2_outlined,
+                selectedIcon: Icons.inventory_2_rounded,
+                label: 'Batches',
+              ),
+              DashboardNavItem(
+                icon: Icons.warning_amber_outlined,
+                selectedIcon: Icons.warning_amber_rounded,
+                label: 'Incidents',
+                badge: 2,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('Approvals'), findsOneWidget);
+    expect(find.text('Incidents'), findsOneWidget);
+    expect(find.text('3'), findsOneWidget);
+    expect(find.text('2'), findsOneWidget);
+  });
+
   testWidgets('operational confirmation requires an explicit decision',
       (tester) async {
     bool? result;

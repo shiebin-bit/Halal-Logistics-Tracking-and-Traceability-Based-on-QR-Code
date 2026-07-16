@@ -8,7 +8,9 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../config.dart';
 import '../../services/auth_session_service.dart';
 import '../../services/batch_route_mapper.dart';
+import '../../services/profile_image_service.dart';
 import '../../widgets/route_map_card.dart';
+import 'admin_profile_screen.dart';
 import 'widgets/dashboard_widgets.dart';
 
 /// Admin workspace for approvals, monitoring, and system-level oversight.
@@ -24,7 +26,17 @@ class _AdminDashboardState extends State<AdminDashboard> {
   Timer? _debounce;
   int _selectedIndex = 0; // 0: Overview, 1: Approvals, 2: Batches, 3: Incidents
   bool _isLoading = false;
+  bool _hasLoadedOnce = false;
+  String? _loadError;
+  DateTime? _updatedAt;
   String _selectedBatchStatusFilter = 'all';
+  final Set<int> _processingUserIds = <int>{};
+  int _profileImageVersion = DateTime.now().millisecondsSinceEpoch;
+  Map<String, dynamic> _userData = {
+    'name': 'Administrator',
+    'email': '',
+    'profile_image': null,
+  };
 
   // --- DATA LISTS ---
   Map<String, dynamic> _stats = {
@@ -62,47 +74,83 @@ class _AdminDashboardState extends State<AdminDashboard> {
     _refreshAllData();
   }
 
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    _searchController.dispose();
+    super.dispose();
+  }
+
   Future<void> _refreshAllData() async {
-    setState(() => _isLoading = true);
-    await Future.wait([
+    if (mounted) {
+      setState(() {
+        _isLoading = true;
+        _loadError = null;
+      });
+    }
+
+    final results = await Future.wait([
       _fetchStats(),
       _fetchPendingUsers(),
       _fetchBatches(),
       _fetchIncidents(),
+      _fetchAdminProfile(),
     ]);
-    if (mounted) setState(() => _isLoading = false);
+    if (!mounted) return;
+
+    setState(() {
+      _isLoading = false;
+      _hasLoadedOnce = true;
+      if (results.any((result) => result)) {
+        _updatedAt = DateTime.now();
+      }
+      if (results.every((result) => result)) {
+        _loadError = null;
+      } else {
+        _loadError =
+            'Some admin data could not be refreshed. Existing information may be out of date.';
+      }
+    });
   }
 
   // --- API CALLS (UNCHANGED) ---
 
-  Future<void> _fetchStats() async {
+  Future<bool> _fetchStats() async {
     try {
       final token = await _getToken();
       final response = await http.get(Uri.parse('$baseUrl/admin/stats'),
           headers: _headers(token));
       if (response.statusCode == 200) {
-        setState(() => _stats = jsonDecode(response.body));
+        if (mounted) setState(() => _stats = jsonDecode(response.body));
+        return true;
       }
+      return false;
     } catch (e) {
       debugPrint("Error stats: $e");
+      return false;
     }
   }
 
-  Future<void> _fetchPendingUsers() async {
+  Future<bool> _fetchPendingUsers() async {
     try {
       final token = await _getToken();
       final response = await http.get(
           Uri.parse('$baseUrl/admin/users?status=pending'),
           headers: _headers(token));
       if (response.statusCode == 200) {
-        setState(() => _pendingUsers = jsonDecode(response.body)['data']);
+        if (mounted) {
+          setState(() => _pendingUsers = jsonDecode(response.body)['data']);
+        }
+        return true;
       }
+      return false;
     } catch (e) {
       debugPrint("Error users: $e");
+      return false;
     }
   }
 
-  Future<void> _fetchBatches({String? query}) async {
+  Future<bool> _fetchBatches({String? query}) async {
     try {
       final token = await _getToken();
 
@@ -114,10 +162,15 @@ class _AdminDashboardState extends State<AdminDashboard> {
       final response = await http.get(Uri.parse(url), headers: _headers(token));
 
       if (response.statusCode == 200) {
-        setState(() => _batches = jsonDecode(response.body)['data']);
+        if (mounted) {
+          setState(() => _batches = jsonDecode(response.body)['data']);
+        }
+        return true;
       }
+      return false;
     } catch (e) {
       debugPrint("Error batches: $e");
+      return false;
     }
   }
 
@@ -129,47 +182,102 @@ class _AdminDashboardState extends State<AdminDashboard> {
     });
   }
 
-  Future<void> _fetchIncidents() async {
+  Future<bool> _fetchIncidents() async {
     try {
       final token = await _getToken();
       final response = await http.get(Uri.parse('$baseUrl/admin/incidents'),
           headers: _headers(token));
       if (response.statusCode == 200) {
-        setState(() => _incidents = jsonDecode(response.body)['data']);
+        if (mounted) {
+          setState(() => _incidents = jsonDecode(response.body)['data']);
+        }
+        return true;
       }
+      return false;
     } catch (e) {
       debugPrint("Error incidents: $e");
+      return false;
     }
   }
 
-  Future<void> _approveUser(int userId) async {
-    setState(() => _isLoading = true);
+  Future<bool> _fetchAdminProfile() async {
     try {
       final token = await _getToken();
-      final response = await http.post(
-          Uri.parse('$baseUrl/admin/approve/$userId'),
-          headers: _headers(token));
+      final response = await http.get(
+        Uri.parse('$baseUrl/user'),
+        headers: _headers(token),
+      );
       if (response.statusCode == 200) {
-        _showMessage("User Approved");
-        _refreshAllData();
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        final nextUser = (data['user'] as Map).cast<String, dynamic>();
+        final nextVersion = DateTime.now().millisecondsSinceEpoch;
+        await ProfileImageService.evict(
+          previousPath: _userData['profile_image'],
+          nextPath: nextUser['profile_image'],
+          currentVersion: _profileImageVersion,
+          nextVersion: nextVersion,
+        );
+        if (mounted) {
+          setState(() {
+            _userData = nextUser;
+            _profileImageVersion = nextVersion;
+          });
+        }
+        return true;
       }
+      return false;
     } catch (e) {
-      _showMessage("Connection Error");
+      debugPrint('Error admin profile: $e');
+      return false;
     }
   }
 
-  Future<void> _rejectUser(int userId) async {
+  Future<void> _confirmUserDecision(
+    Map<String, dynamic> user, {
+    required bool approve,
+  }) async {
+    final userId = user['id'] as int;
+    if (_processingUserIds.contains(userId)) return;
+
+    final confirmed = await showOperationalConfirmation(
+      context,
+      title: approve ? 'Approve this account?' : 'Reject this account?',
+      message: approve
+          ? 'This user will receive access to their role workspace.'
+          : 'This user will be unable to sign in until reviewed again.',
+      confirmLabel: approve ? 'Approve account' : 'Reject account',
+      destructive: !approve,
+      details: {
+        'Applicant': (user['name'] ?? 'Unknown').toString(),
+        'Email': (user['email'] ?? 'N/A').toString(),
+        'Role': (user['role'] ?? 'N/A').toString(),
+        'Document': _hasVerificationDocument(user) ? 'Available' : 'Missing',
+      },
+    );
+    if (!confirmed || !mounted) return;
+
+    setState(() => _processingUserIds.add(userId));
     try {
       final token = await _getToken();
       final response = await http.post(
-          Uri.parse('$baseUrl/admin/reject/$userId'),
+          Uri.parse(
+            '$baseUrl/admin/${approve ? 'approve' : 'reject'}/$userId',
+          ),
           headers: _headers(token));
       if (response.statusCode == 200) {
-        _showMessage("User Rejected");
-        _refreshAllData();
+        _showMessage(approve ? 'User approved.' : 'User rejected.');
+        await _refreshAllData();
+      } else {
+        _showMessage(
+          approve
+              ? 'Unable to approve this user.'
+              : 'Unable to reject this user.',
+        );
       }
     } catch (e) {
-      _showMessage("Connection Error");
+      _showMessage('Connection error. No account change was confirmed.');
+    } finally {
+      if (mounted) setState(() => _processingUserIds.remove(userId));
     }
   }
 
@@ -472,7 +580,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
                         child: OutlinedButton.icon(
                           onPressed: () {
                             Navigator.pop(dialogContext);
-                            _rejectUser(user['id']);
+                            _confirmUserDecision(user, approve: false);
                           },
                           style: OutlinedButton.styleFrom(
                             foregroundColor: Colors.red,
@@ -487,7 +595,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
                         child: ElevatedButton.icon(
                           onPressed: () {
                             Navigator.pop(dialogContext);
-                            _approveUser(user['id']);
+                            _confirmUserDecision(user, approve: true);
                           },
                           style: ElevatedButton.styleFrom(
                             backgroundColor: const Color(0xFF4CAF50),
@@ -515,9 +623,32 @@ class _AdminDashboardState extends State<AdminDashboard> {
     }
   }
 
+  Future<void> _confirmLogout() async {
+    if (await showLogoutConfirmation(context)) {
+      await _logout();
+    }
+  }
+
+  Future<void> _openProfile() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => AdminProfileScreen(
+          userData: _userData,
+          onProfileUpdate: () async {
+            await _fetchAdminProfile();
+          },
+        ),
+      ),
+    );
+  }
+
   // --- UI BUILDERS (REDESIGNED) ---
 
   Widget _buildOverview() {
+    final isFullySynced = _loadError == null;
+    final syncColor = isFullySynced ? Colors.greenAccent : Colors.orangeAccent;
+
     return RefreshIndicator(
       onRefresh: _refreshAllData,
       color: const Color(0xFF6C63FF),
@@ -563,13 +694,13 @@ class _AdminDashboardState extends State<AdminDashboard> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text("System Health",
+                          Text("Admin Workspace",
                               style: TextStyle(
                                   color: Colors.white,
                                   fontSize: 22,
                                   fontWeight: FontWeight.w700)),
                           SizedBox(height: 4),
-                          Text("All systems operational",
+                          Text("Latest operational snapshot",
                               style: TextStyle(
                                   color: Colors.white70, fontSize: 13)),
                         ],
@@ -579,20 +710,25 @@ class _AdminDashboardState extends State<AdminDashboard> {
                       padding: const EdgeInsets.symmetric(
                           horizontal: 12, vertical: 6),
                       decoration: BoxDecoration(
-                        color: Colors.green.withValues(alpha: 0.2),
+                        color: syncColor.withValues(alpha: 0.2),
                         borderRadius: BorderRadius.circular(20),
-                        border: Border.all(
-                            color: Colors.green.withValues(alpha: 0.5)),
+                        border:
+                            Border.all(color: syncColor.withValues(alpha: 0.5)),
                       ),
-                      child: const Row(
+                      child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(Icons.circle,
-                              color: Colors.greenAccent, size: 8),
-                          SizedBox(width: 6),
-                          Text("Online",
+                          Icon(
+                            isFullySynced
+                                ? Icons.sync_rounded
+                                : Icons.sync_problem_rounded,
+                            color: syncColor,
+                            size: 13,
+                          ),
+                          const SizedBox(width: 6),
+                          Text(isFullySynced ? "Synced" : "Partial",
                               style: TextStyle(
-                                  color: Colors.greenAccent,
+                                  color: syncColor,
                                   fontSize: 12,
                                   fontWeight: FontWeight.w600)),
                         ],
@@ -965,7 +1101,9 @@ class _AdminDashboardState extends State<AdminDashboard> {
                   const SizedBox(width: 12),
                   Expanded(
                     child: ElevatedButton.icon(
-                      onPressed: () => _approveUser(user['id']),
+                      onPressed: _processingUserIds.contains(user['id'])
+                          ? null
+                          : () => _confirmUserDecision(user, approve: true),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: const Color(0xFF4CAF50),
                         foregroundColor: Colors.white,
@@ -1311,135 +1449,6 @@ class _AdminDashboardState extends State<AdminDashboard> {
     );
   }
 
-  Widget _buildDrawer() {
-    return Drawer(
-      child: Container(
-        color: const Color(0xFFF8F9FA),
-        child: Column(
-          children: [
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.only(
-                  top: 60, bottom: 24, left: 24, right: 24),
-              decoration: const BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: [
-                    Color(0xFF1A1A2E),
-                    Color(0xFF16213E),
-                    Color(0xFF0F3460)
-                  ],
-                ),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.15),
-                      borderRadius: BorderRadius.circular(18),
-                    ),
-                    child: const Icon(Icons.admin_panel_settings,
-                        size: 32, color: Colors.white),
-                  ),
-                  const SizedBox(height: 16),
-                  const Text("System Administrator",
-                      style: TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.w700,
-                          fontSize: 18)),
-                  const SizedBox(height: 4),
-                  Text("admin@halalchain.my",
-                      style: TextStyle(
-                          color: Colors.white.withValues(alpha: 0.7),
-                          fontSize: 13)),
-                ],
-              ),
-            ),
-            const SizedBox(height: 8),
-            _buildDrawerItem(Icons.dashboard_rounded, "System Overview", 0),
-            _buildDrawerItem(Icons.verified_user_rounded, "User Approvals", 1,
-                badge: _pendingUsers.isNotEmpty ? _pendingUsers.length : null),
-            _buildDrawerItem(Icons.view_list_rounded, "Master Batch List", 2),
-            _buildDrawerItem(Icons.warning_rounded, "Incident Center", 3),
-            const Spacer(),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Divider(color: Colors.grey[200]),
-            ),
-            ListTile(
-              leading: Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: Colors.red.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: const Icon(Icons.logout_rounded,
-                    color: Colors.red, size: 20),
-              ),
-              title: const Text("Admin Logout",
-                  style: TextStyle(
-                      color: Colors.red, fontWeight: FontWeight.w600)),
-              onTap: _logout,
-            ),
-            const SizedBox(height: 24),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildDrawerItem(IconData icon, String title, int index,
-      {int? badge}) {
-    final isSelected = _selectedIndex == index;
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
-      child: ListTile(
-        leading: Container(
-          padding: const EdgeInsets.all(8),
-          decoration: BoxDecoration(
-            color: isSelected
-                ? const Color(0xFF6C63FF).withValues(alpha: 0.1)
-                : Colors.transparent,
-            borderRadius: BorderRadius.circular(10),
-          ),
-          child: Icon(icon,
-              color: isSelected ? const Color(0xFF6C63FF) : Colors.grey[600],
-              size: 22),
-        ),
-        title: Text(title,
-            style: TextStyle(
-                fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-                color:
-                    isSelected ? const Color(0xFF6C63FF) : Colors.grey[700])),
-        trailing: badge != null
-            ? Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                decoration: BoxDecoration(
-                  gradient: const LinearGradient(
-                      colors: [Color(0xFFEF5350), Color(0xFFE53935)]),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Text("$badge",
-                    style: const TextStyle(
-                        fontSize: 11,
-                        color: Colors.white,
-                        fontWeight: FontWeight.w700)),
-              )
-            : null,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-        selected: isSelected,
-        selectedTileColor: const Color(0xFF6C63FF).withValues(alpha: 0.04),
-        onTap: () {
-          setState(() => _selectedIndex = index);
-          Navigator.pop(context);
-        },
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final titles = [
@@ -1448,6 +1457,22 @@ class _AdminDashboardState extends State<AdminDashboard> {
       "Batch Oversight",
       "Incident Logs"
     ];
+    final imageUrl = ProfileImageService.buildUrl(
+      _userData['profile_image'],
+      version: _profileImageVersion,
+    );
+    final workspace = AnimatedViewSwitcher(
+      child: KeyedSubtree(
+        key: ValueKey<int>(_selectedIndex),
+        child: _selectedIndex == 0
+            ? _buildOverview()
+            : _selectedIndex == 1
+                ? _buildUserApprovals()
+                : _selectedIndex == 2
+                    ? _buildBatchOversight()
+                    : _buildIncidentReports(),
+      ),
+    );
 
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -1459,24 +1484,104 @@ class _AdminDashboardState extends State<AdminDashboard> {
           Color(0xFF16213E),
           Color(0xFF0F3460),
         ],
+        leading: DashboardLogoutButton(onPressed: _confirmLogout),
+        actions: [
+          IconButton(
+            tooltip: 'Refresh admin data',
+            onPressed: _isLoading ? null : _refreshAllData,
+            icon: const Icon(Icons.refresh_rounded),
+          ),
+          DashboardProfileButton(
+            onPressed: _openProfile,
+            imageUrl: imageUrl,
+            displayName:
+                (_userData['name'] ?? 'System Administrator').toString(),
+            accentColor: const Color(0xFF6C63FF),
+          ),
+          const SizedBox(width: 6),
+        ],
       ),
-      drawer: _buildDrawer(),
       body: GradientBackground(
         colors: const [Color(0xFFF0F0F5), Color(0xFFE8EAF6), Color(0xFFF5F5FA)],
-        child: _isLoading
+        child: _isLoading && !_hasLoadedOnce
             ? const ShimmerLoader(itemCount: 5)
-            : AnimatedViewSwitcher(
-                child: KeyedSubtree(
-                  key: ValueKey<int>(_selectedIndex),
-                  child: _selectedIndex == 0
-                      ? _buildOverview()
-                      : _selectedIndex == 1
-                          ? _buildUserApprovals()
-                          : _selectedIndex == 2
-                              ? _buildBatchOversight()
-                              : _buildIncidentReports(),
-                ),
-              ),
+            : _loadError != null && _updatedAt == null
+                ? OperationalStateCard(
+                    icon: Icons.cloud_off_rounded,
+                    title: 'Admin data unavailable',
+                    message: _loadError!,
+                    onRetry: _refreshAllData,
+                  )
+                : Column(
+                    children: [
+                      Container(
+                        width: double.infinity,
+                        color: Colors.white.withValues(alpha: 0.88),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 18,
+                          vertical: 9,
+                        ),
+                        child: _loadError == null
+                            ? DataFreshnessLabel(updatedAt: _updatedAt)
+                            : Row(
+                                children: [
+                                  const Icon(
+                                    Icons.warning_amber_rounded,
+                                    size: 18,
+                                    color: Color(0xFFB45309),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      _loadError!,
+                                      style: const TextStyle(
+                                        color: Color(0xFF92400E),
+                                        fontSize: 12,
+                                      ),
+                                    ),
+                                  ),
+                                  TextButton(
+                                    onPressed:
+                                        _isLoading ? null : _refreshAllData,
+                                    child: const Text('Retry'),
+                                  ),
+                                ],
+                              ),
+                      ),
+                      Expanded(child: workspace),
+                    ],
+                  ),
+      ),
+      bottomNavigationBar: RoleBottomNavigation(
+        selectedIndex: _selectedIndex,
+        onDestinationSelected: (index) {
+          setState(() => _selectedIndex = index);
+        },
+        accentColor: const Color(0xFF6C63FF),
+        items: [
+          const DashboardNavItem(
+            icon: Icons.dashboard_outlined,
+            selectedIcon: Icons.dashboard_rounded,
+            label: 'Overview',
+          ),
+          DashboardNavItem(
+            icon: Icons.verified_user_outlined,
+            selectedIcon: Icons.verified_user_rounded,
+            label: 'Approvals',
+            badge: _pendingUsers.length,
+          ),
+          const DashboardNavItem(
+            icon: Icons.view_list_outlined,
+            selectedIcon: Icons.view_list_rounded,
+            label: 'Batches',
+          ),
+          DashboardNavItem(
+            icon: Icons.warning_amber_outlined,
+            selectedIcon: Icons.warning_rounded,
+            label: 'Incidents',
+            badge: _incidents.length,
+          ),
+        ],
       ),
     );
   }

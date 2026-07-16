@@ -10,11 +10,13 @@ class DashboardNavItem {
     required this.icon,
     required this.selectedIcon,
     required this.label,
+    this.badge,
   });
 
   final IconData icon;
   final IconData selectedIcon;
   final String label;
+  final int? badge;
 }
 
 class RoleBottomNavigation extends StatelessWidget {
@@ -55,8 +57,8 @@ class RoleBottomNavigation extends StatelessWidget {
           destinations: items
               .map(
                 (item) => NavigationDestination(
-                  icon: Icon(item.icon),
-                  selectedIcon: Icon(item.selectedIcon),
+                  icon: _NavigationIcon(item: item, selected: false),
+                  selectedIcon: _NavigationIcon(item: item, selected: true),
                   label: item.label,
                   tooltip: item.label,
                 ),
@@ -64,6 +66,25 @@ class RoleBottomNavigation extends StatelessWidget {
               .toList(growable: false),
         ),
       ),
+    );
+  }
+}
+
+class _NavigationIcon extends StatelessWidget {
+  const _NavigationIcon({required this.item, required this.selected});
+
+  final DashboardNavItem item;
+  final bool selected;
+
+  @override
+  Widget build(BuildContext context) {
+    final icon = Icon(selected ? item.selectedIcon : item.icon);
+    final badge = item.badge;
+    if (badge == null || badge <= 0) return icon;
+
+    return Badge(
+      label: Text(badge > 99 ? '99+' : '$badge'),
+      child: icon,
     );
   }
 }
@@ -103,19 +124,44 @@ class DashboardAppBarActions extends StatelessWidget {
             icon: const Icon(Icons.auto_awesome_rounded),
           ),
         ),
-        IconButton(
-          tooltip: 'Open profile',
+        DashboardProfileButton(
           onPressed: onProfile,
-          icon: ProfileAvatar(
-            displayName: displayName,
-            accentColor: accentColor,
-            imageProvider: imageUrl == null ? null : NetworkImage(imageUrl),
-            size: 34,
-            borderColor: Colors.white.withValues(alpha: 0.82),
-          ),
+          imageUrl: imageUrl,
+          displayName: displayName,
+          accentColor: accentColor,
         ),
         const SizedBox(width: 6),
       ],
+    );
+  }
+}
+
+class DashboardProfileButton extends StatelessWidget {
+  const DashboardProfileButton({
+    super.key,
+    required this.onPressed,
+    required this.displayName,
+    required this.accentColor,
+    this.imageUrl,
+  });
+
+  final VoidCallback onPressed;
+  final String displayName;
+  final Color accentColor;
+  final String? imageUrl;
+
+  @override
+  Widget build(BuildContext context) {
+    return IconButton(
+      tooltip: 'Open profile',
+      onPressed: onPressed,
+      icon: ProfileAvatar(
+        displayName: displayName,
+        accentColor: accentColor,
+        imageProvider: imageUrl == null ? null : NetworkImage(imageUrl!),
+        size: 34,
+        borderColor: Colors.white.withValues(alpha: 0.82),
+      ),
     );
   }
 }
