@@ -1,4 +1,6 @@
 .agent/
+.env
+gha-creds-*.json
 skills-lock.json
 documentation/
 outputs/

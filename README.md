@@ -37,7 +37,7 @@ Instead of treating traceability as a static record, the platform captures actua
 - biometric login can be activated from the login screen after one successful sign-in
 - Dockerized backend runtime for local development and production deployment
 - GitHub Actions CI for backend tests, frontend checks, and Docker image build
-- GHCR-ready backend image publishing and VPS deployment workflow scaffolding
+- GHCR backend image publishing and Google Compute Engine deployment through GitHub OIDC, Workload Identity Federation, and IAP
 
 ## Role Snapshot
 
@@ -68,7 +68,10 @@ Instead of treating traceability as a static record, the platform captures actua
 - Docker
 - Docker Compose
 - Nginx
-- Cloudflare Tunnel for current public demo access
+- Google Compute Engine production deployment target
+- Caddy automatic HTTPS
+- Cloudflare DNS-only after GCP cutover
+- Cloud Storage backups
 - Brevo SMTP for email delivery
 - GitHub Actions
 - GitHub Container Registry
@@ -130,7 +133,7 @@ Implemented:
 - drawer-based Gemini role assistant for `processor`, `logistics`, and `retailer`
 - current-screen plus current-month AI context summaries through the backend proxy
 - Brevo SMTP configuration and live email smoke test
-- Cloudflare Tunnel public API domain for phone/demo testing
+- stable public API domain for phone and presentation testing
 - hardened backend Docker image build that excludes `.env`, logs, cache, and uploaded runtime files
 - manifest PDF export
 - retailer manifest PDF access for held inventory
@@ -138,12 +141,12 @@ Implemented:
 - refreshed processor, logistics, and retailer dashboard UI for the FYP exhibition demo
 - processor inventory scrolling fix for longer demo data lists
 - Dockerized local backend stack
-- backend CI, frontend CI, backend image build, and CD scaffolding
+- backend CI, frontend CI, backend image build, and GCE CD workflow
 
 Still production-facing work:
 
-- move from local Cloudflare Tunnel demo hosting to VPS deployment when ready
-- finalize VPS deployment secrets and runtime configuration
+- provision the GCP project and GCE VM using the checked-in deployment scripts
+- export the current Docker-volume demo data and complete the DNS cutover
 - harden or remove demo-only shortcuts before real release
 
 Important scope note:
@@ -180,7 +183,7 @@ Local services:
 - API: `http://127.0.0.1:8000`
 - MariaDB host port: `3308`
 
-Current public demo API through Cloudflare Tunnel:
+Public API origin retained during the Cloudflare Tunnel to GCE cutover:
 
 - API origin: `https://halaltrack.shiebindev.com`
 - Public batches endpoint: `https://halaltrack.shiebindev.com/api/public/batches`
@@ -256,18 +259,19 @@ Current GitHub Actions workflows:
 - [frontend-ci.yml](.github/workflows/frontend-ci.yml)
   Flutter analyze and test
 - [cd.yml](.github/workflows/cd.yml)
-  VPS deployment workflow template over SSH using GHCR images
+  GCE deployment over IAP using Workload Identity Federation and exact GHCR image tags
 
 Production deployment assets:
 
 - [deploy/compose/docker-compose.prod.yml](deploy/compose/docker-compose.prod.yml)
 - [deploy/README.md](deploy/README.md)
+- [deploy/gcp/README.md](deploy/gcp/README.md)
 
 Image publishing note:
 
 - CI publishes the backend image to GHCR.
 - Docker Hub can also be used manually by tagging the local image, for example `docker tag fyp_project-app:latest shiebin/fyp_project-app:latest`.
-- The backend image should receive secrets only at runtime through `.env`, Docker Compose `env_file`, VPS environment files, or CI/CD secrets.
+- The backend image receives application secrets only at runtime from the root-owned GCE `/opt/halaltrack/.env`; GitHub stores only the GHCR pull token.
 
 ## Demo Accounts
 
@@ -300,6 +304,6 @@ Notes:
 
 - Local backend runtime is Docker-based.
 - Frontend development does not require Docker.
-- The current public demo can run through Cloudflare Tunnel; the planned production-style deployment remains VPS plus Docker Compose.
-- Production deployment is designed around GHCR image pull plus remote Docker Compose, with optional Docker Hub publishing for demonstration.
-- Sensitive values such as production `.env`, Brevo SMTP keys, Gemini API keys, VPS SSH keys, and registry credentials should never be committed.
+- Local development does not need a public tunnel. The production target is GCE plus Docker Compose, while Cloudflare remains DNS-only.
+- Production deployment pulls immutable GHCR image tags through a WIF/IAP-authenticated GitHub Actions workflow.
+- Sensitive values such as the production `.env`, database passwords, Brevo SMTP keys, Gemini API keys, and registry credentials must never be committed.

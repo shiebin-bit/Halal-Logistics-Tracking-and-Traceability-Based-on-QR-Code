@@ -55,7 +55,7 @@ Override it when needed:
 flutter run --dart-define=API_ORIGIN=https://api.example.com
 ```
 
-Current Cloudflare Tunnel demo origin:
+Stable public origin retained during the Cloudflare Tunnel to Google Compute Engine cutover:
 
 ```powershell
 flutter run --dart-define=API_ORIGIN=https://halaltrack.shiebindev.com

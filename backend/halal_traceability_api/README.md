@@ -105,7 +105,7 @@ The current repository flow is:
 2. GitHub Actions builds the Docker image from [Dockerfile](./Dockerfile)
 3. Trivy scans the backend image and repository configuration, then uploads SARIF/report artifacts
 4. On `main`, the image is pushed to GHCR
-5. The CD workflow can deploy that image to a VPS using Docker Compose
+5. The CD workflow deploys that image to Google Compute Engine through Workload Identity Federation and IAP
 
 Production deployment assets live at the repository level:
 
@@ -158,8 +158,8 @@ The backend image is protected by [.dockerignore](./.dockerignore), which exclud
 - Assistant prompts are role-restricted and context-aware; they are not unrestricted natural-language database queries.
 - SMTP delivery is configured through Laravel Mailer and has been smoke-tested with Brevo.
 - The repository-level Docker SQL dump contains demo-ready shipment checkpoints for the main presentation accounts.
-- VPS runtime secrets and external deployment validation remain deployment tasks rather than missing API business logic.
-- Production secrets should stay in VPS environment files or GitHub secrets, never in the repository.
+- GCE runtime secrets and external deployment validation remain deployment tasks rather than missing API business logic.
+- Production application secrets stay in the root-owned GCE environment file, never in the repository or GitHub Actions variables.
 - This folder contains the application source and image definition; deployment orchestration is kept outside this folder on purpose.
 
 For broader system context, see the root [README](../../README.md).

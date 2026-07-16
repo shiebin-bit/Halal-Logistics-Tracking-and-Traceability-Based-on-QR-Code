@@ -1,20 +1,4 @@
-name: Backend CD
-
-# Required GitHub secrets:
-# - VPS_HOST: your VPS public IP or hostname
-# - VPS_PORT: usually 22
-# - VPS_USER: SSH username on the VPS
-# - VPS_SSH_KEY: private SSH key used by GitHub Actions
-# - GHCR_USERNAME: GitHub username or bot account that can read GHCR
-# - GHCR_TOKEN: GitHub token / PAT with package read permission
-#
-# Required VPS-side assumptions:
-# - The VPS already has Docker + Docker Compose plugin installed
-# - The VPS already has a deployment directory, for example /opt/REPLACE_ME/halal-track
-# - That directory contains this repository layout, including deploy/compose/docker-compose.prod.yml
-# - The compose file must reference the backend image through:
-#     image: ${BACKEND_IMAGE}
-# - The VPS already has its production Laravel .env and any required mounted volumes
+name: Backend CD - Google Compute Engine
 
 on:
   workflow_run:
@@ -24,9 +8,14 @@ on:
   workflow_dispatch:
     inputs:
       image_tag:
-        description: "Optional image tag to deploy, for example latest or sha-abc1234"
+        description: "Image tag to deploy, for example sha-abc1234"
         required: false
-        default: ""
+        default: "latest"
+      verify_external_url:
+        description: "Verify PRODUCTION_URL after the VM-local health check"
+        required: true
+        type: boolean
+        default: false
 
 concurrency:
   group: backend-production-deploy
@@ -34,9 +23,9 @@ concurrency:
 
 jobs:
   deploy-backend:
-    name: Deploy Backend to VPS
+    name: Deploy backend to Google Compute Engine
     runs-on: ubuntu-latest
-    if: >
+    if: >-
       github.event_name == 'workflow_dispatch' ||
       (
         github.event.workflow_run.conclusion == 'success' &&
@@ -45,72 +34,169 @@ jobs:
       )
     permissions:
       contents: read
+      id-token: write
+      packages: read
 
     env:
-      IMAGE_NAME: ghcr.io/${{ github.repository_owner }}/halal-track-backend
-      VPS_APP_DIR: /opt/REPLACE_ME/halal-track
-      DEPLOY_COMPOSE_FILE: deploy/compose/docker-compose.prod.yml
-      DEPLOY_APP_SERVICE: app
-      DEPLOY_NGINX_SERVICE: nginx
+      GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+      GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+      GCP_DEPLOY_SERVICE_ACCOUNT: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
+      GCE_INSTANCE_NAME: ${{ vars.GCE_INSTANCE_NAME }}
+      GCE_ZONE: ${{ vars.GCE_ZONE }}
+      GCE_DEPLOY_DIR: ${{ vars.GCE_DEPLOY_DIR }}
+      GHCR_USERNAME: ${{ vars.GHCR_USERNAME }}
+      GHCR_IMAGE: ${{ vars.GHCR_IMAGE }}
+      PRODUCTION_URL: ${{ vars.PRODUCTION_URL }}
 
     steps:
-      - name: Resolve deploy image
-        id: resolve-image
+      - name: Check out deployment assets
+        uses: actions/checkout@v4
+
+      - name: Validate deployment configuration
         shell: bash
         env:
-          INPUT_IMAGE_TAG: ${{ github.event.inputs.image_tag }}
+          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
+        run: |
+          set -euo pipefail
+
+          required_variables=(
+            GCP_PROJECT_ID
+            GCP_WORKLOAD_IDENTITY_PROVIDER
+            GCP_DEPLOY_SERVICE_ACCOUNT
+            GCE_INSTANCE_NAME
+            GCE_ZONE
+            GCE_DEPLOY_DIR
+            GHCR_USERNAME
+            GHCR_IMAGE
+            PRODUCTION_URL
+          )
+
+          for variable_name in "${required_variables[@]}"; do
+            if [ -z "${!variable_name:-}" ]; then
+              echo "Missing GitHub Actions variable: $variable_name" >&2
+              exit 1
+            fi
+          done
+
+          if [ -z "$GHCR_TOKEN" ]; then
+            echo "Missing GitHub Actions secret: GHCR_TOKEN" >&2
+            exit 1
+          fi
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v3
+        with:
+          project_id: ${{ env.GCP_PROJECT_ID }}
+          workload_identity_provider: ${{ env.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ env.GCP_DEPLOY_SERVICE_ACCOUNT }}
+
+      - name: Set up Google Cloud CLI
+        uses: google-github-actions/setup-gcloud@v3
+
+      - name: Resolve the immutable backend image
+        id: image
+        shell: bash
+        env:
+          INPUT_IMAGE_TAG: ${{ inputs.image_tag }}
           WORKFLOW_RUN_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
           set -euo pipefail
 
-          if [ -n "${INPUT_IMAGE_TAG:-}" ]; then
-            IMAGE_TAG="$INPUT_IMAGE_TAG"
-          elif [ -n "${WORKFLOW_RUN_HEAD_SHA:-}" ]; then
-            IMAGE_TAG="sha-${WORKFLOW_RUN_HEAD_SHA:0:7}"
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_run" ]; then
+            if [ -z "${WORKFLOW_RUN_HEAD_SHA:-}" ]; then
+              echo "workflow_run did not provide a commit SHA." >&2
+              exit 1
+            fi
+            image_tag="sha-${WORKFLOW_RUN_HEAD_SHA:0:7}"
           else
-            IMAGE_TAG="latest"
+            image_tag="${INPUT_IMAGE_TAG:-latest}"
           fi
 
-          echo "image_tag=$IMAGE_TAG" >> "$GITHUB_OUTPUT"
-          echo "image_ref=${IMAGE_NAME}:$IMAGE_TAG" >> "$GITHUB_OUTPUT"
+          echo "image_ref=${GHCR_IMAGE}:${image_tag}" >>"$GITHUB_OUTPUT"
 
-      - name: Show deployment target
-        run: |
-          echo "Deploying image:"
-          echo "${{ steps.resolve-image.outputs.image_ref }}"
-
-      - name: Deploy on VPS over SSH
-        uses: appleboy/ssh-action@v1.0.3
+      - name: Package deployment assets and temporary registry credential
+        id: package
+        shell: bash
         env:
-          IMAGE_REF: ${{ steps.resolve-image.outputs.image_ref }}
-          GHCR_USERNAME: ${{ secrets.GHCR_USERNAME }}
           GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
-          VPS_APP_DIR: ${{ env.VPS_APP_DIR }}
-          DEPLOY_COMPOSE_FILE: ${{ env.DEPLOY_COMPOSE_FILE }}
-          DEPLOY_APP_SERVICE: ${{ env.DEPLOY_APP_SERVICE }}
-          DEPLOY_NGINX_SERVICE: ${{ env.DEPLOY_NGINX_SERVICE }}
-        with:
-          host: ${{ secrets.VPS_HOST }}
-          port: ${{ secrets.VPS_PORT }}
-          username: ${{ secrets.VPS_USER }}
-          key: ${{ secrets.VPS_SSH_KEY }}
-          script_stop: true
-          envs: IMAGE_REF,GHCR_USERNAME,GHCR_TOKEN,VPS_APP_DIR,DEPLOY_COMPOSE_FILE,DEPLOY_APP_SERVICE,DEPLOY_NGINX_SERVICE
-          script: |
-            set -euo pipefail
+        run: |
+          set -euo pipefail
+          umask 077
 
-            cd "$VPS_APP_DIR"
+          bundle_name="halaltrack-deploy-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.tar.gz"
+          token_name="halaltrack-ghcr-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.b64"
+          bundle_path="${RUNNER_TEMP}/${bundle_name}"
+          token_path="${RUNNER_TEMP}/${token_name}"
 
-            echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USERNAME" --password-stdin
+          tar -czf "$bundle_path" \
+            deploy \
+            backend/halal_traceability_api/docker/nginx/default.conf
+          printf '%s' "$GHCR_TOKEN" | base64 -w0 >"$token_path"
 
-            export BACKEND_IMAGE="$IMAGE_REF"
+          echo "bundle_name=$bundle_name" >>"$GITHUB_OUTPUT"
+          echo "bundle_path=$bundle_path" >>"$GITHUB_OUTPUT"
+          echo "token_name=$token_name" >>"$GITHUB_OUTPUT"
+          echo "token_path=$token_path" >>"$GITHUB_OUTPUT"
 
-            docker pull "$BACKEND_IMAGE"
-            docker compose --env-file .env --file "$DEPLOY_COMPOSE_FILE" pull "$DEPLOY_APP_SERVICE"
-            docker compose --env-file .env --file "$DEPLOY_COMPOSE_FILE" up -d "$DEPLOY_APP_SERVICE" "$DEPLOY_NGINX_SERVICE"
+      - name: Upload deployment bundle through IAP
+        shell: bash
+        run: |
+          set -euo pipefail
+          gcloud compute scp \
+            "${{ steps.package.outputs.bundle_path }}" \
+            "${{ steps.package.outputs.token_path }}" \
+            "${GCE_INSTANCE_NAME}:/tmp/" \
+            --project "$GCP_PROJECT_ID" \
+            --zone "$GCE_ZONE" \
+            --tunnel-through-iap \
+            --quiet
 
-            # Uncomment after your production container and env are confirmed stable:
-            # docker compose --env-file .env --file "$DEPLOY_COMPOSE_FILE" exec -T "$DEPLOY_APP_SERVICE" php artisan migrate --force
+      - name: Deploy and run the VM-local health check
+        shell: bash
+        env:
+          IMAGE_REF: ${{ steps.image.outputs.image_ref }}
+          BUNDLE_NAME: ${{ steps.package.outputs.bundle_name }}
+          TOKEN_NAME: ${{ steps.package.outputs.token_name }}
+        run: |
+          set -euo pipefail
 
-            docker image prune -f
-            docker logout ghcr.io
+          remote_command="set -euo pipefail; \
+          sudo -n mkdir -p '${GCE_DEPLOY_DIR}'; \
+          sudo -n tar -xzf '/tmp/${BUNDLE_NAME}' -C '${GCE_DEPLOY_DIR}'; \
+          sudo -n env IMAGE_REF='${IMAGE_REF}' GHCR_USERNAME='${GHCR_USERNAME}' DEPLOY_DIR='${GCE_DEPLOY_DIR}' \
+          bash '${GCE_DEPLOY_DIR}/deploy/gcp/remote-deploy.sh' '/tmp/${TOKEN_NAME}'; \
+          sudo -n rm -f '/tmp/${BUNDLE_NAME}'"
+
+          gcloud compute ssh "$GCE_INSTANCE_NAME" \
+            --project "$GCP_PROJECT_ID" \
+            --zone "$GCE_ZONE" \
+            --tunnel-through-iap \
+            --quiet \
+            --command "$remote_command"
+
+      - name: Verify the public HTTPS endpoint
+        if: github.event_name != 'workflow_dispatch' || inputs.verify_external_url
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl \
+            --fail \
+            --silent \
+            --show-error \
+            --location \
+            --retry 12 \
+            --retry-all-errors \
+            --retry-delay 10 \
+            "${PRODUCTION_URL%/}/up" >/dev/null
+
+      - name: Remove temporary VM files
+        if: always() && steps.package.outputs.token_name != ''
+        continue-on-error: true
+        shell: bash
+        run: |
+          gcloud compute ssh "$GCE_INSTANCE_NAME" \
+            --project "$GCP_PROJECT_ID" \
+            --zone "$GCE_ZONE" \
+            --tunnel-through-iap \
+            --quiet \
+            --command "sudo -n rm -f '/tmp/${{ steps.package.outputs.token_name }}' '/tmp/${{ steps.package.outputs.bundle_name }}'"

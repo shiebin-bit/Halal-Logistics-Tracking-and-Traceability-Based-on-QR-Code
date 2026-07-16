@@ -1,73 +1,17 @@
-# Deploy Layout
+# Deployment Assets
 
-This directory groups production-facing deployment assets so the repository root stays focused on source code and local development.
+HalalTrack production deployment now targets Google Compute Engine. The application runs continuously on a GCE VM; Cloudflare is retained only as the DNS provider and no Cloudflare Tunnel is required.
 
-## Structure
+## Layout
 
-- `compose/`
-  Production Docker Compose files used by VPS deployment workflows.
+- `compose/docker-compose.prod.yml`: hardened production stack for Caddy, Nginx, Laravel PHP-FPM, and MariaDB
+- `gcp/provision-gcp.sh`: creates the GCP network, firewall rules, static IP, VM, service accounts, backup bucket, and Workload Identity Federation provider
+- `gcp/bootstrap-vm.sh`: installs the VM runtime, swap, backup configuration, and systemd timer
+- `gcp/backup.sh` and `gcp/restore.sh`: Cloud Storage backup and verified restore paths
+- `gcp/export-local-data.ps1`: exports the existing local demo database and uploaded files
+- `gcp/configure-github.ps1`: configures non-secret repository variables and the GHCR pull secret
+- `gcp/README.md`: complete provisioning, migration, DNS cutover, and GitHub configuration runbook
 
-## Current Usage
+Local development continues to use the root-level `docker-compose.yml` and optional `docker-compose.dev.yml` override.
 
-- Local development still uses [docker-compose.yml](../docker-compose.yml) from the repository root.
-- Optional local bind-mount mode uses [docker-compose.dev.yml](../docker-compose.dev.yml).
-- Production deployment uses [docker-compose.prod.yml](compose/docker-compose.prod.yml).
-- The current public FYP demo can also be exposed from the local machine through Cloudflare Tunnel at `https://halaltrack.shiebindev.com`.
-- Backend feature additions such as new API routes only reach the running local Docker API after rebuilding or restarting the `app` and `nginx` services.
-
-## VPS Expectation
-
-The current CD workflow assumes the VPS contains:
-
-- this repository layout
-- a root-level production `.env`
-- [docker-compose.prod.yml](compose/docker-compose.prod.yml)
-- the backend Nginx config at `backend/halal_traceability_api/docker/nginx/default.conf`
-
-The deploy workflow then runs:
-
-```bash
-docker compose --env-file .env -f deploy/compose/docker-compose.prod.yml up -d
-```
-
-## Current Cloudflare Tunnel Demo
-
-The current tunnel setup is useful for phone testing and school demonstration before buying or configuring a VPS.
-
-Recommended local flow:
-
-```powershell
-docker compose up -d --build
-cloudflared tunnel run <your-tunnel-name>
-```
-
-Cloudflare public hostname:
-
-```text
-https://halaltrack.shiebindev.com -> http://localhost:8000
-```
-
-The Flutter APK should then be built with:
-
-```powershell
-flutter build apk --release --dart-define=API_ORIGIN=https://halaltrack.shiebindev.com
-```
-
-This does not replace the VPS deployment plan. It only provides a temporary public route into the local Docker backend.
-
-## Secrets and Images
-
-- Runtime secrets belong in `.env`, GitHub secrets, VPS environment files, or the CI/CD secret store.
-- Do not commit real Brevo SMTP keys, Gemini API keys, database passwords, or VPS SSH keys.
-- The backend image build excludes `.env`, logs, cache, and uploaded runtime storage through backend `.dockerignore`.
-- GHCR is the automated CI image target. Docker Hub can be used manually by tagging the local image before pushing.
-
-## Current Note
-
-- The Gemini assistant uses backend `.env` values and remains a server-side integration.
-- Brevo SMTP is configured through backend `.env` and has been smoke-tested.
-- When Laravel routes or service configuration change locally, refresh the running API with:
-
-```powershell
-docker compose up -d --build app nginx
-```
+See [Google Compute Engine Deployment](gcp/README.md) for the full procedure.
