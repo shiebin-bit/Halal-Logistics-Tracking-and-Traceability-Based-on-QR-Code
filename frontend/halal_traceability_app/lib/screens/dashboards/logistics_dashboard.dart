@@ -16,6 +16,7 @@ import '../../services/location_service.dart';
 import '../../services/profile_image_service.dart';
 import '../../services/qr_payload_service.dart';
 import '../../services/role_assistant_context_builder.dart';
+import '../../services/role_assistant_session_controller.dart';
 import '../../widgets/route_map_card.dart';
 import '../../widgets/role_assistant_page.dart';
 import 'widgets/dashboard_widgets.dart';
@@ -78,8 +79,12 @@ class _LogisticsDashboardState extends State<LogisticsDashboard> {
   AppLocation? _currentLocation;
   bool _isSubmitting = false;
   bool _isFetchingLocation = false;
+  String? _temperatureError;
+  String? _signatureError;
   List<dynamic> _assignedShipments = [];
   bool _isLoadingRoutes = true;
+  String? _routesError;
+  DateTime? _routesUpdatedAt;
   int _profileImageVersion = DateTime.now().millisecondsSinceEpoch;
 
   // --- GLOBAL USER DATA ---
@@ -105,6 +110,17 @@ class _LogisticsDashboardState extends State<LogisticsDashboard> {
   // --- ALL API CALLS (UNCHANGED) ---
   Future<String?> _getToken() async {
     return AuthSessionService.getToken();
+  }
+
+  String _apiErrorMessage(http.Response response, String fallback) {
+    try {
+      final payload = jsonDecode(response.body);
+      if (payload is Map &&
+          payload['message']?.toString().trim().isNotEmpty == true) {
+        return payload['message'].toString();
+      }
+    } catch (_) {}
+    return fallback;
   }
 
   Future<void> _fetchUserProfile() async {
@@ -143,7 +159,10 @@ class _LogisticsDashboardState extends State<LogisticsDashboard> {
   }
 
   Future<void> _fetchAssignedRoutes() async {
-    setState(() => _isLoadingRoutes = true);
+    setState(() {
+      _isLoadingRoutes = true;
+      _routesError = null;
+    });
     try {
       final token = await _getToken();
 
@@ -160,32 +179,20 @@ class _LogisticsDashboardState extends State<LogisticsDashboard> {
         setState(() {
           _assignedShipments = data['data'] ?? [];
           _isLoadingRoutes = false;
+          _routesUpdatedAt = DateTime.now();
         });
       } else {
         setState(() {
-          _assignedShipments = [
-            {
-              "truckId": "JPG 8832",
-              "destination": "Fresh Mart KL",
-              "eta": "2h 15m",
-              "temp": "-18.5°C",
-              "status": "On Route",
-              "progress": 0.7
-            },
-            {
-              "truckId": "BKA 1029",
-              "destination": "Tesco Penang",
-              "eta": "4h 30m",
-              "temp": "-19.0°C",
-              "status": "Delayed",
-              "progress": 0.4
-            },
-          ];
           _isLoadingRoutes = false;
+          _routesError = 'Unable to load assigned routes. Please try again.';
         });
       }
     } catch (e) {
-      setState(() => _isLoadingRoutes = false);
+      if (!mounted) return;
+      setState(() {
+        _isLoadingRoutes = false;
+        _routesError = 'Connection error while loading assigned routes.';
+      });
     }
   }
 
@@ -225,18 +232,57 @@ class _LogisticsDashboardState extends State<LogisticsDashboard> {
   }
 
   Future<void> _submitCheckpoint() async {
-    if (_tempController.text.isEmpty || _signatureController.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text("Temperature & Signature are required!")));
+    if (_scannedBatchId == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+            content: Text('Scan a batch before submitting a checkpoint.')),
+      );
       return;
     }
-
-    final currentLocation = await _ensureCurrentLocation();
-    if (currentLocation == null) {
+    final temperature = double.tryParse(_tempController.text.trim());
+    if (temperature == null || _signatureController.isEmpty) {
+      setState(() {
+        _temperatureError =
+            temperature == null ? 'Enter a valid temperature.' : null;
+        _signatureError = _signatureController.isEmpty
+            ? 'Add the receiver signature before submission.'
+            : null;
+      });
       return;
     }
+    setState(() {
+      _temperatureError = null;
+      _signatureError = null;
+    });
 
     setState(() => _isSubmitting = true);
+    final currentLocation = await _ensureCurrentLocation();
+    if (currentLocation == null) {
+      if (mounted) setState(() => _isSubmitting = false);
+      return;
+    }
+    if (!mounted) return;
+
+    final confirmed = await showOperationalConfirmation(
+      context,
+      title: 'Confirm checkpoint',
+      message:
+          'Review the captured shipment data before it is added to the traceability timeline.',
+      confirmLabel: 'Submit checkpoint',
+      details: {
+        'Batch': _scannedBatchId!,
+        'Temperature': '${temperature.toStringAsFixed(1)}°C',
+        'Location': currentLocation.displayLabel,
+        'Notes': _notesController.text.trim().isEmpty
+            ? 'No notes supplied'
+            : _notesController.text.trim(),
+      },
+    );
+    if (!mounted) return;
+    if (!confirmed) {
+      setState(() => _isSubmitting = false);
+      return;
+    }
 
     try {
       final token = await _getToken();
@@ -271,16 +317,24 @@ class _LogisticsDashboardState extends State<LogisticsDashboard> {
           _tempController.clear();
           _notesController.clear();
           _signatureController.clear();
+          _temperatureError = null;
+          _signatureError = null;
         });
         _fetchAssignedRoutes();
       } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text("Failed to upload data")));
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(_apiErrorMessage(
+            response,
+            'Unable to submit this checkpoint. Review the captured fields and try again.',
+          )),
+        ));
       }
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text("Connection Error")));
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text(
+            'Connection error while submitting the checkpoint. The checkpoint was not recorded.'),
+      ));
     } finally {
       if (mounted) {
         setState(() => _isSubmitting = false);
@@ -345,7 +399,6 @@ class _LogisticsDashboardState extends State<LogisticsDashboard> {
   }
 
   void _openAssistantPage() {
-    Navigator.pop(context);
     Navigator.push(
       context,
       MaterialPageRoute(
@@ -355,9 +408,38 @@ class _LogisticsDashboardState extends State<LogisticsDashboard> {
           title: 'Logistics Assistant',
           accentColor: const Color(0xFF1565C0),
           contextBuilder: _assistantContext,
+          activeEntityBuilder: () => _scannedBatchId == null
+              ? null
+              : {'type': 'batch', 'batch_id': _scannedBatchId},
         ),
       ),
     );
+  }
+
+  Future<void> _openProfile() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => ProfileScreen(
+          userData: _userData,
+          onProfileUpdate: _fetchUserProfile,
+        ),
+      ),
+    );
+  }
+
+  void _handleAccountAction(DashboardAccountAction action) {
+    switch (action) {
+      case DashboardAccountAction.profile:
+        _openProfile();
+        return;
+      case DashboardAccountAction.assistant:
+        _openAssistantPage();
+        return;
+      case DashboardAccountAction.logout:
+        _logout();
+        return;
+    }
   }
 
   Future<AppLocation?> _refreshCurrentLocation() async {
@@ -414,7 +496,9 @@ class _LogisticsDashboardState extends State<LogisticsDashboard> {
   void _showIncidentForm() {
     final descriptionController = TextEditingController();
     String? selectedBatchForIncident;
+    String? batchError;
     String selectedIssueType = 'Delay';
+    String? descriptionError;
 
     showDialog(
       context: context,
@@ -434,16 +518,19 @@ class _LogisticsDashboardState extends State<LogisticsDashboard> {
                       style: TextStyle(fontSize: 12, color: Colors.grey)),
                   const SizedBox(height: 15),
                   DropdownButtonFormField<String>(
-                    decoration: const InputDecoration(
+                    decoration: InputDecoration(
                         labelText: "Affected Batch",
-                        border: OutlineInputBorder()),
+                        border: const OutlineInputBorder(),
+                        errorText: batchError),
                     initialValue: selectedBatchForIncident,
                     items: _assignedShipments.map((batch) {
                       String id = batch['batch_id_raw'] ?? 'Unknown';
                       return DropdownMenuItem(value: id, child: Text(id));
                     }).toList(),
-                    onChanged: (val) =>
-                        setState(() => selectedBatchForIncident = val),
+                    onChanged: (val) => setState(() {
+                      selectedBatchForIncident = val;
+                      batchError = null;
+                    }),
                   ),
                   const SizedBox(height: 10),
                   DropdownButtonFormField<String>(
@@ -459,11 +546,13 @@ class _LogisticsDashboardState extends State<LogisticsDashboard> {
                   const SizedBox(height: 10),
                   TextField(
                     controller: descriptionController,
+                    onChanged: (_) => setState(() => descriptionError = null),
                     maxLines: 3,
-                    decoration: const InputDecoration(
+                    decoration: InputDecoration(
                         labelText: "Description / Notes",
-                        border: OutlineInputBorder(),
-                        alignLabelWithHint: true),
+                        border: const OutlineInputBorder(),
+                        alignLabelWithHint: true,
+                        errorText: descriptionError),
                   ),
                 ],
               ),
@@ -476,8 +565,14 @@ class _LogisticsDashboardState extends State<LogisticsDashboard> {
                 style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
                 onPressed: () async {
                   if (selectedBatchForIncident == null) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text("Please select a batch")));
+                    setState(() => batchError = 'Select the affected batch.');
+                    return;
+                  }
+                  if (descriptionController.text.trim().length < 5) {
+                    setState(() {
+                      descriptionError =
+                          'Add a short description so the operations team can respond.';
+                    });
                     return;
                   }
                   Navigator.pop(context);
@@ -496,12 +591,35 @@ class _LogisticsDashboardState extends State<LogisticsDashboard> {
 
   Future<void> _submitIncidentToApi(
       String batchId, String type, String desc) async {
+    if (_isSubmitting) return;
+    setState(() => _isSubmitting = true);
     final currentLocation = await _refreshCurrentLocation();
     if (currentLocation == null) {
+      if (mounted) setState(() => _isSubmitting = false);
       return;
     }
+    if (!mounted) return;
 
-    setState(() => _isSubmitting = true);
+    final confirmed = await showOperationalConfirmation(
+      context,
+      title: 'Confirm incident report',
+      message:
+          'This creates an open incident and adds it to the batch timeline.',
+      confirmLabel: 'Report incident',
+      destructive: true,
+      details: {
+        'Batch': batchId,
+        'Issue': type,
+        'Location': currentLocation.displayLabel,
+        'Description':
+            desc.trim().isEmpty ? 'No description supplied' : desc.trim(),
+      },
+    );
+    if (!mounted) return;
+    if (!confirmed) {
+      setState(() => _isSubmitting = false);
+      return;
+    }
     try {
       final token = await _getToken();
 
@@ -526,13 +644,19 @@ class _LogisticsDashboardState extends State<LogisticsDashboard> {
         ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(content: Text("Incident Reported Successfully!")));
       } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text("Failed to report incident")));
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(_apiErrorMessage(
+            response,
+            'Unable to report this incident. Review the details and try again.',
+          )),
+        ));
       }
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text("Connection Error")));
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text(
+            'Connection error while reporting the incident. No incident was created.'),
+      ));
     } finally {
       if (mounted) {
         setState(() => _isSubmitting = false);
@@ -541,202 +665,11 @@ class _LogisticsDashboardState extends State<LogisticsDashboard> {
   }
 
   Future<void> _logout() async {
+    RoleAssistantSessionController.clearAll();
     await AuthSessionService.clearAuthSession();
     if (mounted) {
       Navigator.pushNamedAndRemoveUntil(context, '/login', (route) => false);
     }
-  }
-
-  // --- REDESIGNED DRAWER ---
-  Widget _buildDrawer() {
-    final drawerImageUrl = ProfileImageService.buildUrl(
-      _userData['profile_image'],
-      version: _profileImageVersion,
-    );
-    final ImageProvider? drawerImage =
-        drawerImageUrl != null ? NetworkImage(drawerImageUrl) : null;
-
-    String vehiclePlate =
-        _userData['logistics_profile']?['vehicle_plate_no'] ?? 'No Vehicle';
-
-    return Drawer(
-      child: Container(
-        color: const Color(0xFFF8F9FA),
-        child: Column(
-          children: [
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.only(
-                  top: 60, bottom: 24, left: 24, right: 24),
-              decoration: const BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: [
-                    Color(0xFF0D47A1),
-                    Color(0xFF1565C0),
-                    Color(0xFF1976D2)
-                  ],
-                ),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  CircleAvatar(
-                    radius: 32,
-                    backgroundColor: Colors.white.withValues(alpha: 0.2),
-                    backgroundImage: drawerImage,
-                    onBackgroundImageError: drawerImage != null
-                        ? (e, s) => debugPrint('Drawer image load error: $e')
-                        : null,
-                    child: drawerImage == null
-                        ? const Icon(Icons.person,
-                            size: 32, color: Colors.white)
-                        : null,
-                  ),
-                  const SizedBox(height: 14),
-                  Text(_userData['name'] ?? "Driver",
-                      style: const TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.w700,
-                          fontSize: 18)),
-                  const SizedBox(height: 4),
-                  Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.15),
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: Text("🚛 $vehiclePlate",
-                        style: TextStyle(
-                            color: Colors.white.withValues(alpha: 0.9),
-                            fontSize: 12)),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 8),
-            _buildDrawerItem(Icons.map_rounded, "Active Routes & Map", 0),
-            _buildDrawerItem(
-                Icons.qr_code_scanner_rounded, "Scan Checkpoint", 1),
-            _buildDrawerItem(Icons.warning_amber_rounded, "Report Incident", 2),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Divider(color: Colors.grey[200]),
-            ),
-            ListTile(
-              contentPadding: const EdgeInsets.symmetric(horizontal: 24),
-              leading: Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: Colors.grey[100],
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Icon(Icons.person_rounded,
-                    color: Colors.grey[600], size: 22),
-              ),
-              title: Text("Profile Settings",
-                  style: TextStyle(
-                      fontWeight: FontWeight.w500, color: Colors.grey[700])),
-              onTap: () {
-                Navigator.pop(context);
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (context) => ProfileScreen(
-                        userData: _userData,
-                        onProfileUpdate: _fetchUserProfile),
-                  ),
-                );
-              },
-            ),
-            ListTile(
-              contentPadding: const EdgeInsets.symmetric(horizontal: 24),
-              leading: Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF1565C0).withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: const Icon(
-                  Icons.auto_awesome_rounded,
-                  color: Color(0xFF1565C0),
-                  size: 22,
-                ),
-              ),
-              title: const Text(
-                "AI Assistant",
-                style: TextStyle(
-                  fontWeight: FontWeight.w600,
-                  color: Color(0xFF1565C0),
-                ),
-              ),
-              subtitle: Text(
-                "Ask about this current workspace",
-                style: TextStyle(color: Colors.grey[500], fontSize: 12),
-              ),
-              onTap: _openAssistantPage,
-            ),
-            const Spacer(),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Divider(color: Colors.grey[200]),
-            ),
-            ListTile(
-              contentPadding: const EdgeInsets.symmetric(horizontal: 24),
-              leading: Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: Colors.red.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: const Icon(Icons.logout_rounded,
-                    color: Colors.red, size: 20),
-              ),
-              title: const Text("Secure Logout",
-                  style: TextStyle(
-                      color: Colors.red, fontWeight: FontWeight.w600)),
-              onTap: _logout,
-            ),
-            const SizedBox(height: 24),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildDrawerItem(IconData icon, String title, int index) {
-    final isSelected = _selectedIndex == index;
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
-      child: ListTile(
-        leading: Container(
-          padding: const EdgeInsets.all(8),
-          decoration: BoxDecoration(
-            color: isSelected
-                ? const Color(0xFF1565C0).withValues(alpha: 0.1)
-                : Colors.transparent,
-            borderRadius: BorderRadius.circular(10),
-          ),
-          child: Icon(icon,
-              color: isSelected ? const Color(0xFF1565C0) : Colors.grey[600],
-              size: 22),
-        ),
-        title: Text(title,
-            style: TextStyle(
-                fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-                color:
-                    isSelected ? const Color(0xFF1565C0) : Colors.grey[700])),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-        selected: isSelected,
-        selectedTileColor: const Color(0xFF1565C0).withValues(alpha: 0.04),
-        onTap: () {
-          setState(() => _selectedIndex = index);
-          Navigator.pop(context);
-        },
-      ),
-    );
   }
 
   // --- REDESIGNED UI BUILDERS ---
@@ -744,200 +677,233 @@ class _LogisticsDashboardState extends State<LogisticsDashboard> {
   Widget _buildRoutesView() {
     if (_isLoadingRoutes) return const ShimmerLoader(itemCount: 4);
 
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          StaggeredListItem(
-            index: 0,
-            child: WorkspaceHero(
-              eyebrow: "Logistics workspace",
-              title: "Route command",
-              subtitle:
-                  "${_assignedShipments.length} assigned shipments are ready for checkpoint and incident updates.",
-              statusLabel: "Routes synced",
-              actionLabel: "Scan checkpoint",
-              icon: Icons.local_shipping_rounded,
-              actionIcon: Icons.qr_code_scanner_rounded,
-              colors: const [
-                Color(0xFF082F6B),
-                Color(0xFF0D47A1),
-                Color(0xFF1976D2),
-              ],
-              onAction: () => setState(() => _selectedIndex = 1),
-            ),
-          ),
-          const SizedBox(height: 20),
+    if (_routesError != null && _assignedShipments.isEmpty) {
+      return OperationalStateCard(
+        icon: Icons.cloud_off_rounded,
+        title: 'Routes unavailable',
+        message: _routesError!,
+        onRetry: _fetchAssignedRoutes,
+      );
+    }
 
-          // Stats row
-          StaggeredListItem(
-            index: 1,
-            child: Row(
-              children: [
-                AnimatedStatCard(
-                    title: "Deliveries",
-                    value: "${_assignedShipments.length}",
-                    color: const Color(0xFF1565C0),
-                    icon: Icons.local_shipping_rounded),
-                const SizedBox(width: 12),
-                AnimatedStatCard(
-                    title: "Avg Temp",
-                    value: "-18°C",
-                    color: const Color(0xFF00BCD4),
-                    icon: Icons.thermostat_rounded),
-              ],
+    return RefreshIndicator(
+      onRefresh: _fetchAssignedRoutes,
+      child: SingleChildScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            StaggeredListItem(
+              index: 0,
+              child: WorkspaceHero(
+                eyebrow: "Logistics workspace",
+                title: "Route command",
+                subtitle:
+                    "${_assignedShipments.length} assigned shipments are ready for checkpoint and incident updates.",
+                statusLabel: "Routes synced",
+                actionLabel: "Scan checkpoint",
+                icon: Icons.local_shipping_rounded,
+                actionIcon: Icons.qr_code_scanner_rounded,
+                colors: const [
+                  Color(0xFF082F6B),
+                  Color(0xFF0D47A1),
+                  Color(0xFF1976D2),
+                ],
+                onAction: () => setState(() => _selectedIndex = 1),
+              ),
             ),
-          ),
-          const SizedBox(height: 28),
+            const SizedBox(height: 20),
+            Align(
+              alignment: Alignment.centerRight,
+              child: DataFreshnessLabel(updatedAt: _routesUpdatedAt),
+            ),
+            const SizedBox(height: 12),
 
-          // Shipments list
-          StaggeredListItem(
-            index: 2,
-            child: const SectionTitle(
-                title: "Assigned Shipments", accentColor: Color(0xFF1565C0)),
-          ),
-          const SizedBox(height: 12),
-          ListView.builder(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            itemCount: _assignedShipments.length,
-            itemBuilder: (context, index) {
-              final route =
-                  (_assignedShipments[index] as Map).cast<String, dynamic>();
-              final statusLabel = route['status']?.toString() ?? 'Pending';
-              final isOnRoute =
-                  statusLabel == 'On Route' || statusLabel == 'In Transit';
-              final hasRouteDetail = _hasRouteDetail(route);
-              final routeActionColor =
-                  hasRouteDetail ? const Color(0xFF1565C0) : Colors.grey;
-              return StaggeredListItem(
-                index: 3 + index,
-                child: GestureDetector(
-                  onTap: hasRouteDetail ? () => _openRouteDetails(route) : null,
-                  child: GlassCard(
-                    padding: const EdgeInsets.all(18),
-                    child: Column(
-                      children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Row(children: [
-                              Container(
-                                padding: const EdgeInsets.all(10),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFF1565C0)
-                                      .withValues(alpha: 0.1),
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                                child: const Icon(Icons.local_shipping_rounded,
-                                    color: Color(0xFF1565C0), size: 22),
-                              ),
-                              const SizedBox(width: 12),
-                              Text(route['truckId'],
-                                  style: const TextStyle(
-                                      fontWeight: FontWeight.w700,
-                                      fontSize: 16)),
-                            ]),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 10, vertical: 5),
-                              decoration: BoxDecoration(
-                                gradient: LinearGradient(
-                                  colors: isOnRoute
-                                      ? [
-                                          const Color(0xFF4CAF50),
-                                          const Color(0xFF66BB6A)
-                                        ]
-                                      : [
-                                          const Color(0xFFFF9800),
-                                          const Color(0xFFFFA726)
-                                        ],
-                                ),
-                                borderRadius: BorderRadius.circular(20),
-                              ),
-                              child: Text(statusLabel,
-                                  style: const TextStyle(
-                                      color: Colors.white,
-                                      fontWeight: FontWeight.w700,
-                                      fontSize: 11)),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 16),
-                        Row(children: [
-                          Icon(Icons.location_on_rounded,
-                              size: 16, color: Colors.grey[400]),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: Text("Dest: ${route['destination']}",
-                                style: TextStyle(color: Colors.grey[600])),
-                          ),
-                        ]),
-                        const SizedBox(height: 6),
-                        Row(children: [
-                          Icon(Icons.access_time_rounded,
-                              size: 16, color: Colors.grey[400]),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: Text(
-                                "ETA: ${route['eta']} • Temp: ${_formatTemperatureLabel(route['temp'])}",
-                                style: TextStyle(color: Colors.grey[600])),
-                          ),
-                        ]),
-                        const SizedBox(height: 16),
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(8),
-                          child: LinearProgressIndicator(
-                              value: (route['progress'] as num).toDouble(),
-                              backgroundColor: Colors.grey[100],
-                              color: const Color(0xFF1565C0),
-                              minHeight: 8),
-                        ),
-                        const SizedBox(height: 14),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text(
-                              route['batch_id_raw']?.toString() ??
-                                  'Batch detail',
-                              style: TextStyle(
-                                fontWeight: FontWeight.w600,
-                                color: routeActionColor,
-                              ),
-                            ),
-                            Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  hasRouteDetail
-                                      ? 'Open route detail'
-                                      : 'Route detail unavailable',
-                                  style: TextStyle(
-                                    fontWeight: FontWeight.w600,
-                                    color: routeActionColor,
+            // Stats row
+            StaggeredListItem(
+              index: 1,
+              child: Row(
+                children: [
+                  AnimatedStatCard(
+                      title: "Deliveries",
+                      value: "${_assignedShipments.length}",
+                      color: const Color(0xFF1565C0),
+                      icon: Icons.local_shipping_rounded),
+                  const SizedBox(width: 12),
+                  AnimatedStatCard(
+                      title: "Avg Temp",
+                      value: "-18°C",
+                      color: const Color(0xFF00BCD4),
+                      icon: Icons.thermostat_rounded),
+                ],
+              ),
+            ),
+            const SizedBox(height: 28),
+
+            // Shipments list
+            StaggeredListItem(
+              index: 2,
+              child: const SectionTitle(
+                  title: "Assigned Shipments", accentColor: Color(0xFF1565C0)),
+            ),
+            const SizedBox(height: 12),
+            if (_assignedShipments.isEmpty)
+              SizedBox(
+                height: 260,
+                child: OperationalStateCard(
+                  icon: Icons.route_outlined,
+                  title: 'No active routes',
+                  message:
+                      'Assigned shipments will appear here when a batch is ready for logistics handling.',
+                  onRetry: _fetchAssignedRoutes,
+                  retryLabel: 'Refresh routes',
+                ),
+              ),
+            ListView.builder(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              itemCount: _assignedShipments.length,
+              itemBuilder: (context, index) {
+                final route =
+                    (_assignedShipments[index] as Map).cast<String, dynamic>();
+                final statusLabel = route['status']?.toString() ?? 'Pending';
+                final isOnRoute =
+                    statusLabel == 'On Route' || statusLabel == 'In Transit';
+                final hasRouteDetail = _hasRouteDetail(route);
+                final routeActionColor =
+                    hasRouteDetail ? const Color(0xFF1565C0) : Colors.grey;
+                return StaggeredListItem(
+                  index: 3 + index,
+                  child: GestureDetector(
+                    onTap:
+                        hasRouteDetail ? () => _openRouteDetails(route) : null,
+                    child: GlassCard(
+                      padding: const EdgeInsets.all(18),
+                      child: Column(
+                        children: [
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Row(children: [
+                                Container(
+                                  padding: const EdgeInsets.all(10),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFF1565C0)
+                                        .withValues(alpha: 0.1),
+                                    borderRadius: BorderRadius.circular(12),
                                   ),
+                                  child: const Icon(
+                                      Icons.local_shipping_rounded,
+                                      color: Color(0xFF1565C0),
+                                      size: 22),
                                 ),
-                                const SizedBox(width: 6),
-                                Icon(
-                                  hasRouteDetail
-                                      ? Icons.arrow_forward_rounded
-                                      : Icons.remove_circle_outline_rounded,
-                                  size: 18,
+                                const SizedBox(width: 12),
+                                Text(route['truckId'],
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.w700,
+                                        fontSize: 16)),
+                              ]),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 10, vertical: 5),
+                                decoration: BoxDecoration(
+                                  gradient: LinearGradient(
+                                    colors: isOnRoute
+                                        ? [
+                                            const Color(0xFF4CAF50),
+                                            const Color(0xFF66BB6A)
+                                          ]
+                                        : [
+                                            const Color(0xFFFF9800),
+                                            const Color(0xFFFFA726)
+                                          ],
+                                  ),
+                                  borderRadius: BorderRadius.circular(20),
+                                ),
+                                child: Text(statusLabel,
+                                    style: const TextStyle(
+                                        color: Colors.white,
+                                        fontWeight: FontWeight.w700,
+                                        fontSize: 11)),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 16),
+                          Row(children: [
+                            Icon(Icons.location_on_rounded,
+                                size: 16, color: Colors.grey[400]),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text("Dest: ${route['destination']}",
+                                  style: TextStyle(color: Colors.grey[600])),
+                            ),
+                          ]),
+                          const SizedBox(height: 6),
+                          Row(children: [
+                            Icon(Icons.access_time_rounded,
+                                size: 16, color: Colors.grey[400]),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                  "ETA: ${route['eta']} • Temp: ${_formatTemperatureLabel(route['temp'])}",
+                                  style: TextStyle(color: Colors.grey[600])),
+                            ),
+                          ]),
+                          const SizedBox(height: 16),
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(8),
+                            child: LinearProgressIndicator(
+                                value: (route['progress'] as num).toDouble(),
+                                backgroundColor: Colors.grey[100],
+                                color: const Color(0xFF1565C0),
+                                minHeight: 8),
+                          ),
+                          const SizedBox(height: 14),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text(
+                                route['batch_id_raw']?.toString() ??
+                                    'Batch detail',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w600,
                                   color: routeActionColor,
                                 ),
-                              ],
-                            ),
-                          ],
-                        ),
-                      ],
+                              ),
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    hasRouteDetail
+                                        ? 'Open route detail'
+                                        : 'Route detail unavailable',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.w600,
+                                      color: routeActionColor,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Icon(
+                                    hasRouteDetail
+                                        ? Icons.arrow_forward_rounded
+                                        : Icons.remove_circle_outline_rounded,
+                                    size: 18,
+                                    color: routeActionColor,
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
                     ),
                   ),
-                ),
-              );
-            },
-          ),
-        ],
+                );
+              },
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -1063,11 +1029,13 @@ class _LogisticsDashboardState extends State<LogisticsDashboard> {
             const SizedBox(height: 16),
             TextFormField(
               controller: _tempController,
+              onChanged: (_) => setState(() => _temperatureError = null),
               keyboardType: TextInputType.number,
-              decoration: const InputDecoration(
+              decoration: InputDecoration(
                   labelText: "Temperature (°C)",
-                  border: OutlineInputBorder(),
-                  prefixIcon: Icon(Icons.thermostat_rounded)),
+                  border: const OutlineInputBorder(),
+                  prefixIcon: const Icon(Icons.thermostat_rounded),
+                  errorText: _temperatureError),
             ),
             const SizedBox(height: 15),
             TextFormField(
@@ -1109,7 +1077,11 @@ class _LogisticsDashboardState extends State<LogisticsDashboard> {
             const SizedBox(height: 8),
             Container(
               decoration: BoxDecoration(
-                  border: Border.all(color: Colors.grey[300]!),
+                  border: Border.all(
+                    color: _signatureError == null
+                        ? Colors.grey[300]!
+                        : Theme.of(context).colorScheme.error,
+                  ),
                   borderRadius: BorderRadius.circular(16)),
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(16),
@@ -1120,6 +1092,20 @@ class _LogisticsDashboardState extends State<LogisticsDashboard> {
                 ),
               ),
             ),
+            if (_signatureError != null)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(
+                    _signatureError!,
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                      fontSize: 12,
+                    ),
+                  ),
+                ),
+              ),
             Align(
               alignment: Alignment.centerRight,
               child: TextButton.icon(
@@ -1252,8 +1238,13 @@ class _LogisticsDashboardState extends State<LogisticsDashboard> {
           Color(0xFF1565C0),
           Color(0xFF1976D2),
         ],
+        actions: [
+          DashboardAppBarActions(
+            onAssistant: _openAssistantPage,
+            onSelected: _handleAccountAction,
+          ),
+        ],
       ),
-      drawer: _buildDrawer(),
       body: GradientBackground(
         colors: GradientBackground.logistics,
         child: AnimatedViewSwitcher(
@@ -1266,6 +1257,29 @@ class _LogisticsDashboardState extends State<LogisticsDashboard> {
                     : _buildIncidentsView(),
           ),
         ),
+      ),
+      bottomNavigationBar: RoleBottomNavigation(
+        selectedIndex: _selectedIndex,
+        accentColor: const Color(0xFF3949AB),
+        onDestinationSelected: (index) =>
+            setState(() => _selectedIndex = index),
+        items: const [
+          DashboardNavItem(
+            icon: Icons.map_outlined,
+            selectedIcon: Icons.map_rounded,
+            label: 'Routes',
+          ),
+          DashboardNavItem(
+            icon: Icons.qr_code_scanner_outlined,
+            selectedIcon: Icons.qr_code_scanner_rounded,
+            label: 'Scan',
+          ),
+          DashboardNavItem(
+            icon: Icons.warning_amber_outlined,
+            selectedIcon: Icons.warning_rounded,
+            label: 'Incidents',
+          ),
+        ],
       ),
     );
   }
@@ -1291,6 +1305,28 @@ class _LogisticsBatchDetailScreenState
   Map<String, dynamic>? _batchData;
   bool _isLoading = true;
   String? _errorMessage;
+
+  void _openAssistant() {
+    final batchId = widget.routeSummary['batch_id_raw']?.toString();
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => RoleAssistantPage(
+          role: 'logistics',
+          screen: 'logistics.route_detail',
+          title: 'Logistics Assistant',
+          accentColor: const Color(0xFF3949AB),
+          contextBuilder: () =>
+              RoleAssistantContextBuilder.logisticsBatchDetail(
+            routeSummary: widget.routeSummary,
+            batchData: _batchData,
+          ),
+          activeEntityBuilder: () =>
+              batchId == null ? null : {'type': 'route', 'batch_id': batchId},
+        ),
+      ),
+    );
+  }
 
   @override
   void initState() {
@@ -1362,6 +1398,12 @@ class _LogisticsBatchDetailScreenState
         ],
         actions: [
           IconButton(
+            tooltip: 'Ask AI about this route',
+            onPressed: _openAssistant,
+            icon: const Icon(Icons.auto_awesome_rounded, color: Colors.white),
+          ),
+          IconButton(
+            tooltip: 'Refresh route detail',
             onPressed: _fetchBatchDetail,
             icon: const Icon(Icons.refresh_rounded, color: Colors.white),
           ),

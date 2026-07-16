@@ -22,7 +22,8 @@ class RoleAssistantContextBuilder {
     final dashboardOverview = {
       'role': 'processor',
       'total_batches': batches.length,
-      'ready_batches': batches.where((item) => item['status'] == 'Ready').length,
+      'ready_batches':
+          batches.where((item) => item['status'] == 'Ready').length,
       'qr_generated_batches':
           batches.where((item) => item['status'] == 'QR Generated').length,
       'in_transit_batches':
@@ -126,7 +127,8 @@ class RoleAssistantContextBuilder {
           shipments.where((item) => item['status'] == 'In Transit').length,
       'delayed_routes':
           shipments.where((item) => item['status'] == 'Delayed').length,
-      'linked_detail_routes': shipments.where((item) => item['id'] != null).length,
+      'linked_detail_routes':
+          shipments.where((item) => item['id'] != null).length,
     };
 
     return switch (selectedIndex) {

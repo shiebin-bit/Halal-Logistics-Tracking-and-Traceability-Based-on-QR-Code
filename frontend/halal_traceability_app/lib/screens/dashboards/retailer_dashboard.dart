@@ -12,6 +12,7 @@ import '../../services/auth_session_service.dart';
 import '../../services/profile_image_service.dart';
 import '../../services/qr_payload_service.dart';
 import '../../services/role_assistant_context_builder.dart';
+import '../../services/role_assistant_session_controller.dart';
 import '../../widgets/role_assistant_page.dart';
 import 'widgets/dashboard_widgets.dart';
 
@@ -44,6 +45,10 @@ class _RetailerDashboardState extends State<RetailerDashboard> {
   List<dynamic> _incomingShipments = [];
   List<dynamic> _myInventory = [];
   bool _isLoading = true;
+  String? _incomingError;
+  String? _inventoryError;
+  DateTime? _incomingUpdatedAt;
+  DateTime? _inventoryUpdatedAt;
   bool _isSubmitting = false;
   bool _isDownloadingPdf = false;
   int _profileImageVersion = DateTime.now().millisecondsSinceEpoch;
@@ -54,6 +59,9 @@ class _RetailerDashboardState extends State<RetailerDashboard> {
       TextEditingController();
   final TextEditingController _rejectionReasonController =
       TextEditingController();
+  String? _arrivalTemperatureError;
+  String? _rejectionReasonError;
+  String? _qualityChecksError;
   final Map<String, bool> _qualityChecks = {
     "packaging_intact": false,
     "temperature_check": false,
@@ -74,6 +82,17 @@ class _RetailerDashboardState extends State<RetailerDashboard> {
 
   Future<String?> _getToken() async {
     return AuthSessionService.getToken();
+  }
+
+  String _apiErrorMessage(http.Response response, String fallback) {
+    try {
+      final payload = jsonDecode(response.body);
+      if (payload is Map &&
+          payload['message']?.toString().trim().isNotEmpty == true) {
+        return payload['message'].toString();
+      }
+    } catch (_) {}
+    return fallback;
   }
 
   Future<void> _fetchProfile() async {
@@ -110,7 +129,10 @@ class _RetailerDashboardState extends State<RetailerDashboard> {
   }
 
   Future<void> _fetchIncomingShipments() async {
-    setState(() => _isLoading = true);
+    setState(() {
+      _isLoading = true;
+      _incomingError = null;
+    });
     try {
       final token = await _getToken();
       final response = await http.get(
@@ -122,41 +144,31 @@ class _RetailerDashboardState extends State<RetailerDashboard> {
       );
 
       if (response.statusCode == 200) {
+        if (!mounted) return;
         setState(() {
           _incomingShipments = jsonDecode(response.body)['data'] ?? [];
           _isLoading = false;
+          _incomingUpdatedAt = DateTime.now();
         });
       } else {
+        if (!mounted) return;
         setState(() {
-          _incomingShipments = [
-            {
-              "batch_id": "HT-DEMO-001",
-              "product_type": "Whole Chicken",
-              "weight": "500kg",
-              "origin": "Ayam Fresh Farm",
-              "status": "In Transit",
-              "driver": "Ahmad",
-              "phone": "+60123456789"
-            },
-            {
-              "batch_id": "HT-DEMO-002",
-              "product_type": "Wings",
-              "weight": "200kg",
-              "origin": "AgroMas",
-              "status": "Ready for Pickup",
-              "driver": "Ali",
-              "phone": "+60198765432"
-            }
-          ];
           _isLoading = false;
+          _incomingError =
+              'Unable to load incoming shipments. Please try again.';
         });
       }
     } catch (e) {
-      setState(() => _isLoading = false);
+      if (!mounted) return;
+      setState(() {
+        _isLoading = false;
+        _incomingError = 'Connection error while loading incoming shipments.';
+      });
     }
   }
 
   Future<void> _fetchMyInventory() async {
+    setState(() => _inventoryError = null);
     try {
       final token = await _getToken();
       final response = await http.get(
@@ -167,12 +179,22 @@ class _RetailerDashboardState extends State<RetailerDashboard> {
         },
       );
       if (response.statusCode == 200) {
+        if (!mounted) return;
         setState(() {
           _myInventory = jsonDecode(response.body)['data'] ?? [];
+          _inventoryUpdatedAt = DateTime.now();
+        });
+      } else if (mounted) {
+        setState(() {
+          _inventoryError =
+              'Unable to load retailer inventory. Please try again.';
         });
       }
     } catch (e) {
-      debugPrint("Inventory Error: $e");
+      if (!mounted) return;
+      setState(() {
+        _inventoryError = 'Connection error while loading retailer inventory.';
+      });
     }
   }
 
@@ -201,17 +223,43 @@ class _RetailerDashboardState extends State<RetailerDashboard> {
   Future<void> _acceptShipment() async {
     if (_scannedBatchId == null) return;
     if (!_qualityChecks.values.every((v) => v)) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text("Complete all quality checks before accepting!")));
+      setState(() {
+        _qualityChecksError =
+            'Complete every mandatory quality check before acceptance.';
+      });
       return;
     }
-    if (_arrivalTemperatureController.text.trim().isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text("Arrival temperature is required before accepting.")));
+    if (double.tryParse(_arrivalTemperatureController.text.trim()) == null) {
+      setState(() {
+        _arrivalTemperatureError = 'Enter a valid arrival temperature.';
+      });
       return;
     }
+    setState(() {
+      _qualityChecksError = null;
+      _arrivalTemperatureError = null;
+    });
 
     setState(() => _isSubmitting = true);
+    final confirmed = await showOperationalConfirmation(
+      context,
+      title: 'Accept this shipment?',
+      message:
+          'Acceptance marks the batch as delivered and adds it to retailer inventory.',
+      confirmLabel: 'Accept shipment',
+      details: {
+        'Batch': _scannedBatchId!,
+        'Temperature': '${_arrivalTemperatureController.text.trim()}°C',
+        'Quality checks':
+            '${_qualityChecks.values.where((value) => value).length}/${_qualityChecks.length} complete',
+        'Result': 'Delivered to retailer inventory',
+      },
+    );
+    if (!mounted) return;
+    if (!confirmed) {
+      setState(() => _isSubmitting = false);
+      return;
+    }
     try {
       final token = await _getToken();
       final response = await http.post(
@@ -235,31 +283,63 @@ class _RetailerDashboardState extends State<RetailerDashboard> {
         _fetchIncomingShipments();
         _fetchMyInventory();
       } else {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text("Failed to accept")));
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(_apiErrorMessage(
+            response,
+            'Unable to accept this shipment. Review the inspection and try again.',
+          )),
+        ));
       }
     } catch (e) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text("Connection Error")));
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text(
+            'Connection error while accepting the shipment. Your inspection was not submitted.'),
+      ));
     } finally {
-      setState(() => _isSubmitting = false);
+      if (mounted) setState(() => _isSubmitting = false);
     }
   }
 
   Future<void> _rejectShipment() async {
     if (_scannedBatchId == null) return;
-    if (_arrivalTemperatureController.text.trim().isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text("Arrival temperature is required before rejecting.")));
+    if (double.tryParse(_arrivalTemperatureController.text.trim()) == null) {
+      setState(() {
+        _arrivalTemperatureError = 'Enter a valid arrival temperature.';
+      });
       return;
     }
     if (_rejectionReasonController.text.trim().length < 5) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text("Enter a rejection reason with a few details.")));
+      setState(() {
+        _rejectionReasonError =
+            'Add at least five characters explaining the rejection.';
+      });
       return;
     }
+    setState(() {
+      _arrivalTemperatureError = null;
+      _rejectionReasonError = null;
+    });
 
     setState(() => _isSubmitting = true);
+    final confirmed = await showOperationalConfirmation(
+      context,
+      title: 'Reject this shipment?',
+      message:
+          'Rejection flags the batch for investigation and creates an incident record.',
+      confirmLabel: 'Reject shipment',
+      destructive: true,
+      details: {
+        'Batch': _scannedBatchId!,
+        'Temperature': '${_arrivalTemperatureController.text.trim()}°C',
+        'Reason': _rejectionReasonController.text.trim(),
+        'Result': 'Rejected and under investigation',
+      },
+    );
+    if (!mounted) return;
+    if (!confirmed) {
+      setState(() => _isSubmitting = false);
+      return;
+    }
     try {
       final token = await _getToken();
       final response = await http.post(
@@ -283,14 +363,20 @@ class _RetailerDashboardState extends State<RetailerDashboard> {
         _resetScanData();
         _fetchIncomingShipments();
       } else {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text("Failed to reject")));
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(_apiErrorMessage(
+            response,
+            'Unable to reject this shipment. Review the reason and try again.',
+          )),
+        ));
       }
     } catch (e) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text("Connection Error")));
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text(
+            'Connection error while rejecting the shipment. No rejection was submitted.'),
+      ));
     } finally {
-      setState(() => _isSubmitting = false);
+      if (mounted) setState(() => _isSubmitting = false);
     }
   }
 
@@ -363,7 +449,6 @@ class _RetailerDashboardState extends State<RetailerDashboard> {
   }
 
   void _openAssistantPage() {
-    Navigator.pop(context);
     Navigator.push(
       context,
       MaterialPageRoute(
@@ -373,9 +458,38 @@ class _RetailerDashboardState extends State<RetailerDashboard> {
           title: 'Retailer Assistant',
           accentColor: const Color(0xFFE65100),
           contextBuilder: _assistantContext,
+          activeEntityBuilder: () => _scannedBatchId == null
+              ? null
+              : {'type': 'batch', 'batch_id': _scannedBatchId},
         ),
       ),
     );
+  }
+
+  Future<void> _openProfile() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => ProfileScreen(
+          userData: _userData,
+          onProfileUpdate: _fetchProfile,
+        ),
+      ),
+    );
+  }
+
+  void _handleAccountAction(DashboardAccountAction action) {
+    switch (action) {
+      case DashboardAccountAction.profile:
+        _openProfile();
+        return;
+      case DashboardAccountAction.assistant:
+        _openAssistantPage();
+        return;
+      case DashboardAccountAction.logout:
+        _logout();
+        return;
+    }
   }
 
   void _resetScanData() {
@@ -384,6 +498,9 @@ class _RetailerDashboardState extends State<RetailerDashboard> {
       _qualityChecks.updateAll((key, value) => false);
       _arrivalTemperatureController.clear();
       _rejectionReasonController.clear();
+      _arrivalTemperatureError = null;
+      _rejectionReasonError = null;
+      _qualityChecksError = null;
     });
   }
 
@@ -395,396 +512,234 @@ class _RetailerDashboardState extends State<RetailerDashboard> {
   }
 
   Future<void> _logout() async {
+    RoleAssistantSessionController.clearAll();
     await AuthSessionService.clearAuthSession();
     if (mounted) {
       Navigator.pushNamedAndRemoveUntil(context, '/login', (route) => false);
     }
   }
 
-  // --- REDESIGNED UI BUILDERS ---
-
-  Widget _buildDrawer() {
-    final drawerImageUrl = ProfileImageService.buildUrl(
-      _userData['profile_image'],
-      version: _profileImageVersion,
-    );
-    final ImageProvider? drawerImage =
-        drawerImageUrl != null ? NetworkImage(drawerImageUrl) : null;
-
-    String storeName = _userData['retailer_profile']?['store_name'] ?? 'Store';
-
-    return Drawer(
-      child: Container(
-        color: const Color(0xFFF8F9FA),
-        child: Column(
-          children: [
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.only(
-                  top: 60, bottom: 24, left: 24, right: 24),
-              decoration: const BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: [
-                    Color(0xFFBF360C),
-                    Color(0xFFE65100),
-                    Color(0xFFFF6D00)
-                  ],
-                ),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  CircleAvatar(
-                    radius: 32,
-                    backgroundColor: Colors.white.withValues(alpha: 0.2),
-                    backgroundImage: drawerImage,
-                    onBackgroundImageError: drawerImage != null
-                        ? (e, s) => debugPrint('Drawer image load error: $e')
-                        : null,
-                    child: drawerImage == null
-                        ? const Icon(Icons.store_rounded,
-                            size: 32, color: Colors.white)
-                        : null,
-                  ),
-                  const SizedBox(height: 14),
-                  Text(_userData['name'] ?? "Manager",
-                      style: const TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.w700,
-                          fontSize: 18)),
-                  const SizedBox(height: 2),
-                  Text(storeName,
-                      style: TextStyle(
-                          color: Colors.white.withValues(alpha: 0.8),
-                          fontSize: 13)),
-                ],
-              ),
-            ),
-            const SizedBox(height: 8),
-            _buildDrawerItem(
-                Icons.local_shipping_rounded, "Incoming Shipments", 0),
-            _buildDrawerItem(
-                Icons.qr_code_scanner_rounded, "Receive / Inspect", 1),
-            _buildDrawerItem(Icons.inventory_rounded, "My Inventory", 2),
-            _buildDrawerItem(Icons.analytics_outlined, "Reports", 3),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Divider(color: Colors.grey[200]),
-            ),
-            ListTile(
-              contentPadding: const EdgeInsets.symmetric(horizontal: 24),
-              leading: Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: Colors.grey[100],
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Icon(Icons.person_rounded,
-                    color: Colors.grey[600], size: 22),
-              ),
-              title: Text("Profile Settings",
-                  style: TextStyle(
-                      fontWeight: FontWeight.w500, color: Colors.grey[700])),
-              onTap: () {
-                Navigator.pop(context);
-                Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                        builder: (context) => ProfileScreen(
-                            userData: _userData,
-                            onProfileUpdate: _fetchProfile)));
-              },
-            ),
-            ListTile(
-              contentPadding: const EdgeInsets.symmetric(horizontal: 24),
-              leading: Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFE65100).withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: const Icon(
-                  Icons.auto_awesome_rounded,
-                  color: Color(0xFFE65100),
-                  size: 22,
-                ),
-              ),
-              title: const Text(
-                "AI Assistant",
-                style: TextStyle(
-                  fontWeight: FontWeight.w600,
-                  color: Color(0xFFE65100),
-                ),
-              ),
-              subtitle: Text(
-                "Ask about this current workspace",
-                style: TextStyle(color: Colors.grey[500], fontSize: 12),
-              ),
-              onTap: _openAssistantPage,
-            ),
-            const Spacer(),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Divider(color: Colors.grey[200]),
-            ),
-            ListTile(
-              contentPadding: const EdgeInsets.symmetric(horizontal: 24),
-              leading: Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: Colors.red.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: const Icon(Icons.logout_rounded,
-                    color: Colors.red, size: 20),
-              ),
-              title: const Text("Secure Logout",
-                  style: TextStyle(
-                      color: Colors.red, fontWeight: FontWeight.w600)),
-              onTap: _logout,
-            ),
-            const SizedBox(height: 24),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildDrawerItem(IconData icon, String title, int index) {
-    final isSelected = _selectedIndex == index;
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
-      child: ListTile(
-        leading: Container(
-          padding: const EdgeInsets.all(8),
-          decoration: BoxDecoration(
-            color: isSelected
-                ? const Color(0xFFE65100).withValues(alpha: 0.1)
-                : Colors.transparent,
-            borderRadius: BorderRadius.circular(10),
-          ),
-          child: Icon(icon,
-              color: isSelected ? const Color(0xFFE65100) : Colors.grey[600],
-              size: 22),
-        ),
-        title: Text(title,
-            style: TextStyle(
-                fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-                color:
-                    isSelected ? const Color(0xFFE65100) : Colors.grey[700])),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-        selected: isSelected,
-        selectedTileColor: const Color(0xFFE65100).withValues(alpha: 0.04),
-        onTap: () {
-          setState(() => _selectedIndex = index);
-          Navigator.pop(context);
-        },
-      ),
-    );
-  }
-
   Widget _buildIncomingView() {
     if (_isLoading) return const ShimmerLoader(itemCount: 4);
 
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(20),
-      physics: const AlwaysScrollableScrollPhysics(),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          StaggeredListItem(
-            index: 0,
-            child: WorkspaceHero(
-              eyebrow: "Retail receiving",
-              title: "Receiving command",
-              subtitle:
-                  "${_incomingShipments.length} shipments await inspection. Verify condition before accepting inventory.",
-              statusLabel: "Dock ready",
-              actionLabel: "Receive & inspect",
-              icon: Icons.storefront_rounded,
-              actionIcon: Icons.qr_code_scanner_rounded,
-              colors: const [
-                Color(0xFF8D2D08),
-                Color(0xFFE65100),
-                Color(0xFFFF7A18),
-              ],
-              onAction: () => setState(() => _selectedIndex = 1),
-            ),
-          ),
-          const SizedBox(height: 20),
+    if (_incomingError != null && _incomingShipments.isEmpty) {
+      return OperationalStateCard(
+        icon: Icons.cloud_off_rounded,
+        title: 'Incoming shipments unavailable',
+        message: _incomingError!,
+        onRetry: _fetchIncomingShipments,
+      );
+    }
 
-          // Stat cards
-          StaggeredListItem(
-            index: 1,
-            child: Row(
-              children: [
-                AnimatedStatCard(
-                    title: "Pending Receipt",
-                    value: "${_incomingShipments.length}",
-                    color: const Color(0xFFE65100),
-                    icon: Icons.hourglass_top_rounded),
-                const SizedBox(width: 12),
-                AnimatedStatCard(
-                    title: "Inventory",
-                    value: "${_myInventory.length}",
-                    color: const Color(0xFF4CAF50),
-                    icon: Icons.check_circle_rounded),
-              ],
-            ),
-          ),
-          const SizedBox(height: 28),
-
-          const SectionTitle(
-              title: "Incoming Shipments", accentColor: Color(0xFFE65100)),
-          const SizedBox(height: 12),
-
-          if (_incomingShipments.isEmpty)
-            Center(
-              child: Padding(
-                padding: const EdgeInsets.all(40),
-                child: Column(
-                  children: [
-                    Icon(Icons.inbox_rounded,
-                        size: 80, color: Colors.grey[300]),
-                    const SizedBox(height: 16),
-                    Text("No incoming shipments",
-                        style: TextStyle(
-                            color: Colors.grey[400],
-                            fontWeight: FontWeight.w600)),
-                  ],
-                ),
+    return RefreshIndicator(
+      onRefresh: () async {
+        await Future.wait([_fetchIncomingShipments(), _fetchMyInventory()]);
+      },
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(20),
+        physics: const AlwaysScrollableScrollPhysics(),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            StaggeredListItem(
+              index: 0,
+              child: WorkspaceHero(
+                eyebrow: "Retail receiving",
+                title: "Receiving command",
+                subtitle:
+                    "${_incomingShipments.length} shipments await inspection. Verify condition before accepting inventory.",
+                statusLabel: "Dock ready",
+                actionLabel: "Receive & inspect",
+                icon: Icons.storefront_rounded,
+                actionIcon: Icons.qr_code_scanner_rounded,
+                colors: const [
+                  Color(0xFF8D2D08),
+                  Color(0xFFE65100),
+                  Color(0xFFFF7A18),
+                ],
+                onAction: () => setState(() => _selectedIndex = 1),
               ),
-            )
-          else
-            ListView.builder(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              itemCount: _incomingShipments.length,
-              itemBuilder: (context, index) {
-                final shipment = _incomingShipments[index];
-                return StaggeredListItem(
-                  index: 2 + index,
-                  child: GlassCard(
-                    padding: const EdgeInsets.all(18),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Expanded(
-                              child: Row(children: [
-                                Container(
-                                  padding: const EdgeInsets.all(10),
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xFFE65100)
-                                        .withValues(alpha: 0.1),
-                                    borderRadius: BorderRadius.circular(12),
-                                  ),
-                                  child: const Icon(Icons.inventory_2_rounded,
-                                      color: Color(0xFFE65100), size: 22),
-                                ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        shipment['batch_id'],
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(
-                                            fontWeight: FontWeight.w700,
-                                            fontSize: 16),
-                                      ),
-                                      Text(
-                                        "${shipment['product_type']} • ${shipment['weight']}",
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                            color: Colors.grey[500],
-                                            fontSize: 12),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ]),
-                            ),
-                            const SizedBox(width: 12),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 10, vertical: 5),
-                              decoration: BoxDecoration(
-                                gradient: LinearGradient(
-                                  colors: shipment['status'] == "In Transit"
-                                      ? [
-                                          const Color(0xFF1565C0),
-                                          const Color(0xFF42A5F5)
-                                        ]
-                                      : [
-                                          const Color(0xFF4CAF50),
-                                          const Color(0xFF66BB6A)
-                                        ],
-                                ),
-                                borderRadius: BorderRadius.circular(20),
-                              ),
-                              child: Text(shipment['status'],
-                                  style: const TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 10,
-                                      fontWeight: FontWeight.w700)),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                Icon(Icons.agriculture_rounded,
-                                    size: 14, color: Colors.grey[400]),
-                                const SizedBox(width: 4),
-                                Expanded(
-                                  child: Text(
-                                    "From: ${shipment['origin']}",
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                        color: Colors.grey[500], fontSize: 12),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 6),
-                            Row(
-                              children: [
-                                Icon(Icons.person_rounded,
-                                    size: 14, color: Colors.grey[400]),
-                                const SizedBox(width: 4),
-                                Expanded(
-                                  child: Text(
-                                    "Driver: ${shipment['driver']}",
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                        color: Colors.grey[500], fontSize: 12),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                );
-              },
             ),
-        ],
+            const SizedBox(height: 20),
+            Align(
+              alignment: Alignment.centerRight,
+              child: DataFreshnessLabel(updatedAt: _incomingUpdatedAt),
+            ),
+            const SizedBox(height: 12),
+
+            // Stat cards
+            StaggeredListItem(
+              index: 1,
+              child: Row(
+                children: [
+                  AnimatedStatCard(
+                      title: "Pending Receipt",
+                      value: "${_incomingShipments.length}",
+                      color: const Color(0xFFE65100),
+                      icon: Icons.hourglass_top_rounded),
+                  const SizedBox(width: 12),
+                  AnimatedStatCard(
+                      title: "Inventory",
+                      value: "${_myInventory.length}",
+                      color: const Color(0xFF4CAF50),
+                      icon: Icons.check_circle_rounded),
+                ],
+              ),
+            ),
+            const SizedBox(height: 28),
+
+            const SectionTitle(
+                title: "Incoming Shipments", accentColor: Color(0xFFE65100)),
+            const SizedBox(height: 12),
+
+            if (_incomingShipments.isEmpty)
+              Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(40),
+                  child: Column(
+                    children: [
+                      Icon(Icons.inbox_rounded,
+                          size: 80, color: Colors.grey[300]),
+                      const SizedBox(height: 16),
+                      Text("No incoming shipments",
+                          style: TextStyle(
+                              color: Colors.grey[400],
+                              fontWeight: FontWeight.w600)),
+                    ],
+                  ),
+                ),
+              )
+            else
+              ListView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                itemCount: _incomingShipments.length,
+                itemBuilder: (context, index) {
+                  final shipment = _incomingShipments[index];
+                  return StaggeredListItem(
+                    index: 2 + index,
+                    child: GlassCard(
+                      padding: const EdgeInsets.all(18),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Expanded(
+                                child: Row(children: [
+                                  Container(
+                                    padding: const EdgeInsets.all(10),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFFE65100)
+                                          .withValues(alpha: 0.1),
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
+                                    child: const Icon(Icons.inventory_2_rounded,
+                                        color: Color(0xFFE65100), size: 22),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          shipment['batch_id'],
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                              fontWeight: FontWeight.w700,
+                                              fontSize: 16),
+                                        ),
+                                        Text(
+                                          "${shipment['product_type']} • ${shipment['weight']}",
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                              color: Colors.grey[500],
+                                              fontSize: 12),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ]),
+                              ),
+                              const SizedBox(width: 12),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 10, vertical: 5),
+                                decoration: BoxDecoration(
+                                  gradient: LinearGradient(
+                                    colors: shipment['status'] == "In Transit"
+                                        ? [
+                                            const Color(0xFF1565C0),
+                                            const Color(0xFF42A5F5)
+                                          ]
+                                        : [
+                                            const Color(0xFF4CAF50),
+                                            const Color(0xFF66BB6A)
+                                          ],
+                                  ),
+                                  borderRadius: BorderRadius.circular(20),
+                                ),
+                                child: Text(shipment['status'],
+                                    style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.w700)),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Icon(Icons.agriculture_rounded,
+                                      size: 14, color: Colors.grey[400]),
+                                  const SizedBox(width: 4),
+                                  Expanded(
+                                    child: Text(
+                                      "From: ${shipment['origin']}",
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                          color: Colors.grey[500],
+                                          fontSize: 12),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 6),
+                              Row(
+                                children: [
+                                  Icon(Icons.person_rounded,
+                                      size: 14, color: Colors.grey[400]),
+                                  const SizedBox(width: 4),
+                                  Expanded(
+                                    child: Text(
+                                      "Driver: ${shipment['driver']}",
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                          color: Colors.grey[500],
+                                          fontSize: 12),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -921,7 +876,10 @@ class _RetailerDashboardState extends State<RetailerDashboard> {
                   return CheckboxListTile(
                     value: entry.value,
                     onChanged: (val) {
-                      setState(() => _qualityChecks[entry.key] = val!);
+                      setState(() {
+                        _qualityChecks[entry.key] = val!;
+                        _qualityChecksError = null;
+                      });
                     },
                     title: Text(label,
                         style: const TextStyle(
@@ -935,24 +893,39 @@ class _RetailerDashboardState extends State<RetailerDashboard> {
                 }).toList(),
               ),
             ),
+            if (_qualityChecksError != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(
+                  _qualityChecksError!,
+                  style: TextStyle(
+                    color: Theme.of(context).colorScheme.error,
+                    fontSize: 12,
+                  ),
+                ),
+              ),
             const SizedBox(height: 24),
             TextField(
               controller: _arrivalTemperatureController,
+              onChanged: (_) => setState(() => _arrivalTemperatureError = null),
               keyboardType:
                   const TextInputType.numberWithOptions(decimal: true),
-              decoration: const InputDecoration(
+              decoration: InputDecoration(
                 labelText: "Arrival Temperature (°C)",
-                prefixIcon: Icon(Icons.thermostat_rounded),
+                prefixIcon: const Icon(Icons.thermostat_rounded),
+                errorText: _arrivalTemperatureError,
               ),
             ),
             const SizedBox(height: 16),
             TextField(
               controller: _rejectionReasonController,
+              onChanged: (_) => setState(() => _rejectionReasonError = null),
               maxLines: 3,
-              decoration: const InputDecoration(
+              decoration: InputDecoration(
                 labelText: "Rejection Reason",
-                prefixIcon: Icon(Icons.report_problem_rounded),
+                prefixIcon: const Icon(Icons.report_problem_rounded),
                 alignLabelWithHint: true,
+                errorText: _rejectionReasonError,
               ),
             ),
             const SizedBox(height: 24),
@@ -992,77 +965,93 @@ class _RetailerDashboardState extends State<RetailerDashboard> {
   }
 
   Widget _buildInventoryView() {
-    if (_myInventory.isEmpty) {
-      return Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(Icons.inventory_rounded, size: 80, color: Colors.grey[300]),
-            const SizedBox(height: 16),
-            Text("No items in inventory",
-                style: TextStyle(
-                    color: Colors.grey[400],
-                    fontSize: 16,
-                    fontWeight: FontWeight.w500)),
-          ],
-        ),
+    if (_inventoryError != null && _myInventory.isEmpty) {
+      return OperationalStateCard(
+        icon: Icons.cloud_off_rounded,
+        title: 'Inventory unavailable',
+        message: _inventoryError!,
+        onRetry: _fetchMyInventory,
       );
     }
 
-    return ListView.builder(
-      padding: const EdgeInsets.all(20),
-      itemCount: _myInventory.length,
-      itemBuilder: (context, index) {
-        final item = _myInventory[index];
-        return StaggeredListItem(
-          index: index,
-          child: GlassCard(
-            padding: const EdgeInsets.all(18),
-            child: Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF4CAF50).withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(14),
+    if (_myInventory.isEmpty) {
+      return OperationalStateCard(
+        icon: Icons.inventory_2_outlined,
+        title: 'No items in inventory',
+        message:
+            'Accepted shipments will appear here after receiving verification is complete.',
+        onRetry: _fetchMyInventory,
+        retryLabel: 'Refresh inventory',
+      );
+    }
+
+    return RefreshIndicator(
+      onRefresh: _fetchMyInventory,
+      child: ListView.builder(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(20),
+        itemCount: _myInventory.length + 1,
+        itemBuilder: (context, index) {
+          if (index == 0) {
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: DataFreshnessLabel(updatedAt: _inventoryUpdatedAt),
+              ),
+            );
+          }
+          final item = _myInventory[index - 1];
+          return StaggeredListItem(
+            index: index - 1,
+            child: GlassCard(
+              padding: const EdgeInsets.all(18),
+              child: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF4CAF50).withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: const Icon(Icons.check_circle_rounded,
+                        color: Color(0xFF4CAF50)),
                   ),
-                  child: const Icon(Icons.check_circle_rounded,
-                      color: Color(0xFF4CAF50)),
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(item['batch_id'] ?? 'N/A',
-                          style: const TextStyle(
-                              fontWeight: FontWeight.w700, fontSize: 15)),
-                      const SizedBox(height: 2),
-                      Text("${item['product_type']} • ${item['weight']}",
-                          style:
-                              TextStyle(color: Colors.grey[500], fontSize: 12)),
-                    ],
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(item['batch_id'] ?? 'N/A',
+                            style: const TextStyle(
+                                fontWeight: FontWeight.w700, fontSize: 15)),
+                        const SizedBox(height: 2),
+                        Text("${item['product_type']} • ${item['weight']}",
+                            style: TextStyle(
+                                color: Colors.grey[500], fontSize: 12)),
+                      ],
+                    ),
                   ),
-                ),
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                  decoration: BoxDecoration(
-                    gradient: const LinearGradient(
-                        colors: [Color(0xFF4CAF50), Color(0xFF66BB6A)]),
-                    borderRadius: BorderRadius.circular(20),
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                          colors: [Color(0xFF4CAF50), Color(0xFF66BB6A)]),
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: const Text("Received",
+                        style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 10,
+                            fontWeight: FontWeight.w700)),
                   ),
-                  child: const Text("Received",
-                      style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 10,
-                          fontWeight: FontWeight.w700)),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
-        );
-      },
+          );
+        },
+      ),
     );
   }
 
@@ -1169,8 +1158,13 @@ class _RetailerDashboardState extends State<RetailerDashboard> {
           Color(0xFFE65100),
           Color(0xFFFF6D00),
         ],
+        actions: [
+          DashboardAppBarActions(
+            onAssistant: _openAssistantPage,
+            onSelected: _handleAccountAction,
+          ),
+        ],
       ),
-      drawer: _buildDrawer(),
       body: GradientBackground(
         colors: GradientBackground.retailer,
         child: AnimatedViewSwitcher(
@@ -1185,6 +1179,34 @@ class _RetailerDashboardState extends State<RetailerDashboard> {
                         : _buildReportsView(),
           ),
         ),
+      ),
+      bottomNavigationBar: RoleBottomNavigation(
+        selectedIndex: _selectedIndex,
+        accentColor: const Color(0xFFE65100),
+        onDestinationSelected: (index) =>
+            setState(() => _selectedIndex = index),
+        items: const [
+          DashboardNavItem(
+            icon: Icons.local_shipping_outlined,
+            selectedIcon: Icons.local_shipping_rounded,
+            label: 'Incoming',
+          ),
+          DashboardNavItem(
+            icon: Icons.fact_check_outlined,
+            selectedIcon: Icons.fact_check_rounded,
+            label: 'Receive',
+          ),
+          DashboardNavItem(
+            icon: Icons.inventory_2_outlined,
+            selectedIcon: Icons.inventory_2_rounded,
+            label: 'Inventory',
+          ),
+          DashboardNavItem(
+            icon: Icons.analytics_outlined,
+            selectedIcon: Icons.analytics_rounded,
+            label: 'Reports',
+          ),
+        ],
       ),
     );
   }

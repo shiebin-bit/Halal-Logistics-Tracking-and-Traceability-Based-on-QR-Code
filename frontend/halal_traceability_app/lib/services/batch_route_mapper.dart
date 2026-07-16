@@ -26,7 +26,8 @@ class BatchRouteMapper {
           locationName:
               (checkpoint['location_name'] ?? 'Unknown location').toString(),
           summary: (checkpoint['summary'] ?? 'Checkpoint recorded').toString(),
-          actionType: (checkpoint['action_type'] ?? 'transit_update').toString(),
+          actionType:
+              (checkpoint['action_type'] ?? 'transit_update').toString(),
           timestampLabel: _formatTimestamp(checkpoint['created_at']),
           rawIndex: index,
           temperature: checkpoint['temperature']?.toString(),

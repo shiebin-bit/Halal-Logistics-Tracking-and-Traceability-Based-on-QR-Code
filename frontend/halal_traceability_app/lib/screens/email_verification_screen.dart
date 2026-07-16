@@ -10,7 +10,8 @@ class EmailVerificationScreen extends StatefulWidget {
   const EmailVerificationScreen({super.key});
 
   @override
-  State<EmailVerificationScreen> createState() => _EmailVerificationScreenState();
+  State<EmailVerificationScreen> createState() =>
+      _EmailVerificationScreenState();
 }
 
 class _EmailVerificationScreenState extends State<EmailVerificationScreen> {
@@ -46,7 +47,8 @@ class _EmailVerificationScreenState extends State<EmailVerificationScreen> {
   }
 
   Future<void> _verifyCode() async {
-    if (_emailController.text.trim().isEmpty || _codeController.text.trim().length != 6) {
+    if (_emailController.text.trim().isEmpty ||
+        _codeController.text.trim().length != 6) {
       _showMessage('Enter your email and the 6-digit code.', isError: true);
       return;
     }
@@ -74,7 +76,8 @@ class _EmailVerificationScreenState extends State<EmailVerificationScreen> {
           await AuthSessionService.saveLoginSession(token: token, user: user);
         }
 
-        _showMessage((data['message'] ?? 'Email verified successfully.').toString());
+        _showMessage(
+            (data['message'] ?? 'Email verified successfully.').toString());
 
         await Future.delayed(const Duration(milliseconds: 800));
         if (!mounted) return;
@@ -92,7 +95,8 @@ class _EmailVerificationScreenState extends State<EmailVerificationScreen> {
         return;
       }
 
-      _showMessage((data['message'] ?? 'Verification failed.').toString(), isError: true);
+      _showMessage((data['message'] ?? 'Verification failed.').toString(),
+          isError: true);
     } catch (_) {
       _showMessage('Connection error. Please try again.', isError: true);
     } finally {
@@ -255,7 +259,8 @@ class _EmailVerificationScreenState extends State<EmailVerificationScreen> {
                                   ),
                                 )
                               : const Icon(Icons.verified_rounded),
-                          label: Text(_isSubmitting ? 'Verifying...' : 'VERIFY EMAIL'),
+                          label: Text(
+                              _isSubmitting ? 'Verifying...' : 'VERIFY EMAIL'),
                           style: ElevatedButton.styleFrom(
                             backgroundColor: const Color(0xFF1B5E20),
                             foregroundColor: Colors.white,
@@ -264,7 +269,8 @@ class _EmailVerificationScreenState extends State<EmailVerificationScreen> {
                         const SizedBox(height: 12),
                         TextButton(
                           onPressed: _isResending ? null : _resendCode,
-                          child: Text(_isResending ? 'Resending...' : 'Resend Code'),
+                          child: Text(
+                              _isResending ? 'Resending...' : 'Resend Code'),
                         ),
                       ],
                     ),

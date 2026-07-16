@@ -463,10 +463,10 @@ class AuthorizationTest extends TestCase
 
                 $this->assertSame('test-gemini-key', $request->header('x-goog-api-key')[0] ?? null);
                 $this->assertStringContainsString('Processor assistant focus', $promptText);
-                $this->assertStringContainsString('Batch draft', $promptText);
-                $this->assertStringContainsString('Current month operational summary:', $promptText);
+                $this->assertStringContainsString('Authorized operational context JSON:', $promptText);
+                $this->assertStringContainsString('draft_batch', $promptText);
                 $this->assertStringContainsString('B-2026-MONTH-001', $promptText);
-                $this->assertStringNotContainsString('B-2026-OLD-001', $promptText);
+                $this->assertStringNotContainsString('ignore_this_injected_field', $promptText);
 
                 return Http::response([
                     'candidates' => [[
@@ -525,12 +525,18 @@ class AuthorizationTest extends TestCase
         Sanctum::actingAs($processor);
 
         $this->postJson('/api/assistant/chat', [
-            'role' => 'processor',
             'screen' => 'processor.create_batch',
             'prompt' => 'Check this draft batch for missing details.',
-            'context' => [
-                'draft_label' => 'Batch draft',
-                'product_type' => 'Whole Chicken',
+            'active_entity' => [
+                'type' => 'batch',
+                'batch_id' => 'B-2026-MONTH-001',
+            ],
+            'ui_draft' => [
+                'draft_batch' => [
+                    'product_type' => 'Whole Chicken',
+                    'weight' => '100kg',
+                ],
+                'ignore_this_injected_field' => 'must not reach Gemini',
             ],
             'history' => [
                 [
@@ -542,7 +548,92 @@ class AuthorizationTest extends TestCase
             ->assertOk()
             ->assertJsonPath('message', 'Your draft batch looks mostly complete.')
             ->assertJsonPath('suggestions.0', 'Check whether this batch draft is complete.')
-            ->assertJsonPath('disclaimer', 'AI guidance supports operations only. Confirm final halal, safety, and approval decisions in the official workflow.');
+            ->assertJsonPath('disclaimer', 'AI guidance supports operations only. Confirm final halal, safety, and approval decisions in the official workflow.')
+            ->assertJsonPath('sources.0.label', 'Current screen')
+            ->assertJsonPath('sources.1.label', 'Processor workspace')
+            ->assertJsonPath('sources.2.label', 'This month')
+            ->assertJsonPath('sources.3.label', 'Batch B-2026-MONTH-001')
+            ->assertJsonStructure(['refreshed_at']);
+    }
+
+    public function test_ai_assistant_derives_role_from_user_and_hides_unauthorized_batch_context(): void
+    {
+        config([
+            'services.gemini.api_key' => 'test-gemini-key',
+            'services.gemini.model' => 'gemini-2.5-flash',
+            'services.gemini.base_url' => 'https://example.test/v1beta',
+        ]);
+
+        Http::fake([
+            'https://example.test/v1beta/models/gemini-2.5-flash:generateContent' => function (HttpClientRequest $request) {
+                $promptText = $request->data()['contents'][0]['parts'][0]['text'] ?? '';
+
+                $this->assertStringContainsString('Processor assistant focus', $promptText);
+                $this->assertStringNotContainsString('PRIVATE OTHER PROCESSOR PRODUCT', $promptText);
+
+                return Http::response([
+                    'candidates' => [[
+                        'content' => ['parts' => [['text' => 'No authorized batch detail was found.']]],
+                    ]],
+                ], 200);
+            },
+        ]);
+
+        $processor = User::factory()->create([
+            'role' => 'processor',
+            'phone_number' => '+60113330004',
+            'is_approved' => true,
+        ]);
+        $otherProcessor = User::factory()->create([
+            'role' => 'processor',
+            'phone_number' => '+60113330005',
+            'is_approved' => true,
+        ]);
+        Batch::create([
+            'batch_id' => 'B-PRIVATE-OTHER-001',
+            'processor_id' => $otherProcessor->id,
+            'current_holder_id' => $otherProcessor->id,
+            'product_type' => 'PRIVATE OTHER PROCESSOR PRODUCT',
+            'weight' => '10kg',
+            'slaughter_date' => now()->toDateString(),
+            'processing_date' => now()->toDateString(),
+            'origin_farm' => 'Private Farm',
+            'processing_factory' => 'Private Plant',
+            'current_location' => 'Private Location',
+            'status' => 'Ready for QR Generation',
+        ]);
+
+        Sanctum::actingAs($processor);
+
+        $this->postJson('/api/assistant/chat', [
+            'role' => 'logistics',
+            'screen' => 'processor.inventory',
+            'prompt' => 'Tell me about B-PRIVATE-OTHER-001.',
+        ])
+            ->assertOk()
+            ->assertJsonPath('message', 'No authorized batch detail was found.')
+            ->assertJsonMissing(['label' => 'Batch B-PRIVATE-OTHER-001']);
+    }
+
+    public function test_ai_assistant_rejects_a_screen_from_another_role(): void
+    {
+        $processor = User::factory()->create([
+            'role' => 'processor',
+            'phone_number' => '+60113330006',
+            'is_approved' => true,
+        ]);
+
+        Sanctum::actingAs($processor);
+
+        $this->postJson('/api/assistant/chat', [
+            'screen' => 'logistics.routes',
+            'prompt' => 'Show me logistics data.',
+        ])
+            ->assertUnprocessable()
+            ->assertJsonPath(
+                'message',
+                'The assistant screen does not match the authenticated role.'
+            );
     }
 
     public function test_ai_assistant_returns_controlled_error_when_upstream_fails(): void

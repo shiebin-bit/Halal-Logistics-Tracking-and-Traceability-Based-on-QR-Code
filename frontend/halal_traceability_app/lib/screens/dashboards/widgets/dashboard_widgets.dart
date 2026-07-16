@@ -1,6 +1,316 @@
 import 'package:flutter/material.dart';
 import 'package:shimmer/shimmer.dart';
 
+import '../../../theme/halaltrack_theme.dart';
+
+enum DashboardAccountAction { profile, assistant, logout }
+
+class DashboardNavItem {
+  const DashboardNavItem({
+    required this.icon,
+    required this.selectedIcon,
+    required this.label,
+  });
+
+  final IconData icon;
+  final IconData selectedIcon;
+  final String label;
+}
+
+class RoleBottomNavigation extends StatelessWidget {
+  const RoleBottomNavigation({
+    super.key,
+    required this.selectedIndex,
+    required this.onDestinationSelected,
+    required this.items,
+    required this.accentColor,
+  });
+
+  final int selectedIndex;
+  final ValueChanged<int> onDestinationSelected;
+  final List<DashboardNavItem> items;
+  final Color accentColor;
+
+  @override
+  Widget build(BuildContext context) {
+    final baseTheme = Theme.of(context);
+    return Theme(
+      data: baseTheme.copyWith(
+        navigationBarTheme: baseTheme.navigationBarTheme.copyWith(
+          indicatorColor: accentColor.withValues(alpha: 0.14),
+          iconTheme: WidgetStateProperty.resolveWith(
+            (states) => IconThemeData(
+              color: states.contains(WidgetState.selected)
+                  ? accentColor
+                  : baseTheme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+      ),
+      child: Semantics(
+        label: 'Primary workspace navigation',
+        child: NavigationBar(
+          selectedIndex: selectedIndex,
+          onDestinationSelected: onDestinationSelected,
+          destinations: items
+              .map(
+                (item) => NavigationDestination(
+                  icon: Icon(item.icon),
+                  selectedIcon: Icon(item.selectedIcon),
+                  label: item.label,
+                  tooltip: item.label,
+                ),
+              )
+              .toList(growable: false),
+        ),
+      ),
+    );
+  }
+}
+
+class DashboardAppBarActions extends StatelessWidget {
+  const DashboardAppBarActions({
+    super.key,
+    required this.onAssistant,
+    required this.onSelected,
+  });
+
+  final VoidCallback onAssistant;
+  final ValueChanged<DashboardAccountAction> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Tooltip(
+          message: 'Open AI Assistant',
+          child: IconButton(
+            onPressed: onAssistant,
+            icon: const Icon(Icons.auto_awesome_rounded),
+          ),
+        ),
+        PopupMenuButton<DashboardAccountAction>(
+          tooltip: 'Account menu',
+          icon: const Icon(Icons.account_circle_outlined),
+          onSelected: onSelected,
+          itemBuilder: (context) => const [
+            PopupMenuItem(
+              value: DashboardAccountAction.profile,
+              child: ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(Icons.person_outline_rounded),
+                title: Text('Profile settings'),
+              ),
+            ),
+            PopupMenuItem(
+              value: DashboardAccountAction.assistant,
+              child: ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(Icons.auto_awesome_rounded),
+                title: Text('AI Assistant'),
+              ),
+            ),
+            PopupMenuDivider(),
+            PopupMenuItem(
+              value: DashboardAccountAction.logout,
+              child: ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(Icons.logout_rounded),
+                title: Text('Secure logout'),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+Future<bool> showOperationalConfirmation(
+  BuildContext context, {
+  required String title,
+  required String message,
+  required String confirmLabel,
+  required Map<String, String> details,
+  bool destructive = false,
+}) async {
+  final result = await showDialog<bool>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      title: Text(title),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(message),
+            const SizedBox(height: 16),
+            ...details.entries.map(
+              (entry) => Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SizedBox(
+                      width: 104,
+                      child: Text(
+                        entry.key,
+                        style:
+                            Theme.of(context).textTheme.labelMedium?.copyWith(
+                                  color: Theme.of(context)
+                                      .colorScheme
+                                      .onSurfaceVariant,
+                                ),
+                      ),
+                    ),
+                    Expanded(
+                      child: Text(
+                        entry.value,
+                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                              fontWeight: FontWeight.w600,
+                            ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(dialogContext, false),
+          child: const Text('Review again'),
+        ),
+        destructive
+            ? FilledButton(
+                style: FilledButton.styleFrom(
+                  backgroundColor: Theme.of(context).colorScheme.error,
+                ),
+                onPressed: () => Navigator.pop(dialogContext, true),
+                child: Text(confirmLabel),
+              )
+            : FilledButton(
+                onPressed: () => Navigator.pop(dialogContext, true),
+                child: Text(confirmLabel),
+              ),
+      ],
+    ),
+  );
+
+  return result ?? false;
+}
+
+class OperationalStateCard extends StatelessWidget {
+  const OperationalStateCard({
+    super.key,
+    required this.icon,
+    required this.title,
+    required this.message,
+    this.onRetry,
+    this.retryLabel = 'Try again',
+  });
+
+  final IconData icon;
+  final String title;
+  final String message;
+  final VoidCallback? onRetry;
+  final String retryLabel;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      liveRegion: true,
+      label: '$title. $message',
+      child: Center(
+        child: SingleChildScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.all(24),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
+            child: Card(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      icon,
+                      size: 48,
+                      color: Theme.of(context).colorScheme.primary,
+                    ),
+                    const SizedBox(height: 16),
+                    Text(
+                      title,
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      message,
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                            color:
+                                Theme.of(context).colorScheme.onSurfaceVariant,
+                          ),
+                    ),
+                    if (onRetry != null) ...[
+                      const SizedBox(height: 20),
+                      FilledButton.icon(
+                        onPressed: onRetry,
+                        icon: const Icon(Icons.refresh_rounded),
+                        label: Text(retryLabel),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class DataFreshnessLabel extends StatelessWidget {
+  const DataFreshnessLabel({super.key, required this.updatedAt});
+
+  final DateTime? updatedAt;
+
+  @override
+  Widget build(BuildContext context) {
+    final label = updatedAt == null
+        ? 'Waiting for first sync'
+        : 'Updated ${MaterialLocalizations.of(context).formatTimeOfDay(
+            TimeOfDay.fromDateTime(updatedAt!.toLocal()),
+          )}';
+
+    return Semantics(
+      label: label,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            Icons.sync_rounded,
+            size: 16,
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+          ),
+          const SizedBox(width: 6),
+          Text(
+            label,
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 // ============================================================
 // SHARED PREMIUM DASHBOARD WIDGETS
 // Used across all 4 role dashboards for consistent premium feel
@@ -25,19 +335,16 @@ class GradientBackground extends StatelessWidget {
         const Color(0xFF0F3460)
       ];
   static List<Color> get logistics => [
-        const Color(0xFFE8EAF6),
-        const Color(0xFFC5CAE9),
-        const Color(0xFFE3F2FD)
+        const Color(0xFFF4F5FC),
+        const Color(0xFFECEFFA),
       ];
   static List<Color> get processor => [
-        const Color(0xFFE8F5E9),
-        const Color(0xFFC8E6C9),
-        const Color(0xFFDCEDC8)
+        const Color(0xFFF3F8F4),
+        const Color(0xFFEAF4EC),
       ];
   static List<Color> get retailer => [
-        const Color(0xFFFFF3E0),
-        const Color(0xFFFFE0B2),
-        const Color(0xFFFFF8E1)
+        const Color(0xFFFFF7F0),
+        const Color(0xFFFFF0E5),
       ];
 
   @override
@@ -113,10 +420,10 @@ class AnimatedStatCard extends StatelessWidget {
             child: Icon(icon, color: color, size: 24),
           ),
           const SizedBox(height: 14),
-          intValue != null
+          intValue != null && !MediaQuery.disableAnimationsOf(context)
               ? TweenAnimationBuilder<int>(
                   tween: IntTween(begin: 0, end: intValue),
-                  duration: const Duration(milliseconds: 1200),
+                  duration: HalalTrackTokens.motion,
                   curve: Curves.easeOutCubic,
                   builder: (context, val, _) => Text(
                     "$val",
@@ -529,6 +836,7 @@ class _StaggeredListItemState extends State<StaggeredListItem>
   late final AnimationController _controller;
   late final Animation<Offset> _slideAnimation;
   late final Animation<double> _fadeAnimation;
+  bool _scheduled = false;
 
   @override
   void initState() {
@@ -544,7 +852,17 @@ class _StaggeredListItemState extends State<StaggeredListItem>
     _fadeAnimation = Tween<double>(begin: 0.0, end: 1.0).animate(
       CurvedAnimation(parent: _controller, curve: Curves.easeOut),
     );
+  }
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _controller.value = 1;
+      return;
+    }
+    if (_scheduled) return;
+    _scheduled = true;
     Future.delayed(widget.delay * widget.index, () {
       if (mounted) _controller.forward();
     });
@@ -576,27 +894,33 @@ class ShimmerLoader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Shimmer.fromColors(
-      baseColor: Colors.grey[300]!,
-      highlightColor: Colors.grey[100]!,
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          children: List.generate(
-            itemCount,
-            (index) => Padding(
-              padding: const EdgeInsets.only(bottom: 16.0),
-              child: Container(
-                height: 80,
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(16),
-                ),
+    final skeleton = Padding(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        children: List.generate(
+          itemCount,
+          (index) => Padding(
+            padding: const EdgeInsets.only(bottom: 16.0),
+            child: Container(
+              height: 80,
+              decoration: BoxDecoration(
+                color: Colors.grey[300],
+                borderRadius: BorderRadius.circular(16),
               ),
             ),
           ),
         ),
       ),
+    );
+
+    if (MediaQuery.disableAnimationsOf(context)) {
+      return skeleton;
+    }
+
+    return Shimmer.fromColors(
+      baseColor: Colors.grey[300]!,
+      highlightColor: Colors.grey[100]!,
+      child: skeleton,
     );
   }
 }
@@ -629,12 +953,23 @@ class _PulseWidgetState extends State<PulseWidget>
     _controller = AnimationController(
       duration: const Duration(milliseconds: 1500),
       vsync: this,
-    )..repeat(reverse: true);
+    );
 
     _scaleAnimation = Tween<double>(
       begin: widget.minScale,
       end: widget.maxScale,
     ).animate(CurvedAnimation(parent: _controller, curve: Curves.easeInOut));
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _controller.stop();
+      _controller.value = 0.5;
+    } else if (!_controller.isAnimating) {
+      _controller.repeat(reverse: true);
+    }
   }
 
   @override
@@ -757,8 +1092,9 @@ class AnimatedViewSwitcher extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
     return AnimatedSwitcher(
-      duration: const Duration(milliseconds: 350),
+      duration: reduceMotion ? Duration.zero : HalalTrackTokens.motion,
       switchInCurve: Curves.easeOutCubic,
       switchOutCurve: Curves.easeInCubic,
       layoutBuilder: (Widget? currentChild, List<Widget> previousChildren) {
@@ -771,6 +1107,7 @@ class AnimatedViewSwitcher extends StatelessWidget {
         );
       },
       transitionBuilder: (child, animation) {
+        if (reduceMotion) return child;
         return FadeTransition(
           opacity: animation,
           child: SlideTransition(

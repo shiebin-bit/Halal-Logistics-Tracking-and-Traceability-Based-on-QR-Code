@@ -12,23 +12,57 @@ class RoleAssistantReply {
     required this.message,
     required this.suggestions,
     required this.disclaimer,
+    required this.sources,
+    required this.refreshedAt,
   });
 
   final String message;
   final List<String> suggestions;
   final String disclaimer;
+  final List<AssistantSource> sources;
+  final DateTime? refreshedAt;
+}
+
+class RoleAssistantOperation {
+  RoleAssistantOperation(this.result, this._cancel);
+
+  final Future<RoleAssistantReply> result;
+  final void Function() _cancel;
+
+  void cancel() => _cancel();
 }
 
 class RoleAssistantService {
   static const Duration _requestTimeout = Duration(seconds: 20);
-  static const int _maxHistoryItems = 8;
+  static const int _maxHistoryItems = 12;
 
-  static Future<RoleAssistantReply> sendMessage({
-    required String role,
+  static RoleAssistantOperation startMessage({
     required String screen,
     required String prompt,
-    required Map<String, dynamic> context,
+    required Map<String, dynamic> uiDraft,
     required List<AssistantMessage> history,
+    Map<String, dynamic>? activeEntity,
+  }) {
+    final client = http.Client();
+    final result = _sendMessage(
+      client: client,
+      screen: screen,
+      prompt: prompt,
+      uiDraft: uiDraft,
+      history: history,
+      activeEntity: activeEntity,
+    ).whenComplete(client.close);
+
+    return RoleAssistantOperation(result, client.close);
+  }
+
+  static Future<RoleAssistantReply> _sendMessage({
+    required http.Client client,
+    required String screen,
+    required String prompt,
+    required Map<String, dynamic> uiDraft,
+    required List<AssistantMessage> history,
+    Map<String, dynamic>? activeEntity,
   }) async {
     final token = await AuthSessionService.getToken();
     if (token == null || token.isEmpty) {
@@ -41,7 +75,7 @@ class RoleAssistantService {
 
     http.Response response;
     try {
-      response = await http
+      response = await client
           .post(
             Uri.parse('$baseUrl/assistant/chat'),
             headers: {
@@ -50,10 +84,11 @@ class RoleAssistantService {
               'Accept': 'application/json',
             },
             body: jsonEncode({
-              'role': role,
               'screen': screen,
               'prompt': prompt,
-              'context': context,
+              'ui_draft': uiDraft,
+              if (activeEntity != null && activeEntity.isNotEmpty)
+                'active_entity': activeEntity,
               'history': trimmedHistory
                   .map((message) => message.toRequestJson())
                   .toList(),
@@ -81,7 +116,8 @@ class RoleAssistantService {
 
     if (response.statusCode != 200) {
       final rawMessage = (body['message'] ?? '').toString();
-      final message = rawMessage.contains('route api/assistant/chat could not be found')
+      final message = rawMessage
+              .contains('route api/assistant/chat could not be found')
           ? 'The running backend API does not have the AI assistant route yet. Restart or rebuild the backend service, then try again.'
           : (rawMessage.isNotEmpty
               ? rawMessage
@@ -94,6 +130,15 @@ class RoleAssistantService {
             .where((item) => item.trim().isNotEmpty)
             .toList(growable: false) ??
         const <String>[];
+    final sources = (body['sources'] as List?)
+            ?.whereType<Map>()
+            .map((item) => AssistantSource.fromJson(
+                  item.cast<String, dynamic>(),
+                ))
+            .toList(growable: false) ??
+        const <AssistantSource>[];
+    final refreshedAt =
+        DateTime.tryParse((body['refreshed_at'] ?? '').toString());
 
     return RoleAssistantReply(
       message: (body['message'] ?? '').toString(),
@@ -101,6 +146,8 @@ class RoleAssistantService {
       disclaimer: (body['disclaimer'] ??
               'AI guidance supports operations only. Confirm final decisions in the official workflow.')
           .toString(),
+      sources: sources,
+      refreshedAt: refreshedAt,
     );
   }
 

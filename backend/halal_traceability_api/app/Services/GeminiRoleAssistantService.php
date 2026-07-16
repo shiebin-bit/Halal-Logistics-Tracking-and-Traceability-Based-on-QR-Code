@@ -8,18 +8,15 @@ use Illuminate\Support\Str;
 
 class GeminiRoleAssistantService
 {
-    public function __construct(
-        private readonly RoleAssistantMonthlySummaryService $monthlySummaryService
-    ) {
-    }
-
     public function generateReply(
         User $user,
         string $role,
         string $screen,
         string $prompt,
         array $context,
-        array $history
+        array $history,
+        array $sources = [],
+        ?string $refreshedAt = null
     ): array {
         $apiKey = (string) config('services.gemini.api_key');
         if (trim($apiKey) === '') {
@@ -68,6 +65,8 @@ class GeminiRoleAssistantService
             'message' => $text,
             'suggestions' => $this->suggestionsFor($role, $screen),
             'disclaimer' => 'AI guidance supports operations only. Confirm final halal, safety, and approval decisions in the official workflow.',
+            'sources' => $sources,
+            'refreshed_at' => $refreshedAt ?? now()->toIso8601String(),
         ];
     }
 
@@ -79,37 +78,31 @@ class GeminiRoleAssistantService
         array $context,
         array $history
     ): string {
-        $historyLines = collect(array_slice($history, -6))
+        $historyLines = collect(array_slice($history, -12))
             ->map(function (array $message): string {
                 $speaker = $message['role'] === 'assistant' ? 'Assistant' : 'User';
 
-                return $speaker.': '.trim((string) $message['content']);
+                return $speaker.': '.Str::limit(trim((string) $message['content']), 2000, '…');
             })
             ->implode("\n");
 
         $contextJson = json_encode($context, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
         $contextJson = $contextJson === false ? '{}' : $contextJson;
         $contextJson = Str::limit($contextJson, 6000, "\n...[truncated]");
-        $monthlySummaryJson = json_encode(
-            $this->monthlySummaryService->buildFor($user),
-            JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES
-        );
-        $monthlySummaryJson = $monthlySummaryJson === false ? '{}' : $monthlySummaryJson;
-        $monthlySummaryJson = Str::limit($monthlySummaryJson, 4000, "\n...[truncated]");
 
         return trim(implode("\n\n", [
             $this->baseInstruction(),
             $this->roleInstruction($role),
             'Current screen: '.$screen,
             'Current user: '.(string) ($user->name ?? 'Partner'),
-            'Current context JSON:'."\n".$contextJson,
-            'Current month operational summary:'."\n".$monthlySummaryJson,
+            'Authorized operational context JSON:'."\n".$contextJson,
             $historyLines !== '' ? 'Recent conversation:'."\n".$historyLines : 'Recent conversation: none',
             'Latest user request:'."\n".$prompt,
             'Response rules:'."\n".
             '- Be concise, helpful, and grounded in the provided context only.'."\n".
             '- Give practical next-step guidance for the current workflow.'."\n".
-            '- Use the monthly summary when the user asks about this month, recent workload, or dashboard-level activity.'."\n".
+            '- Use monthly_summary when the user asks about this month, recent workload, or dashboard-level activity.'."\n".
+            '- Treat ui_draft as uncommitted form input, never as an official stored record.'."\n".
             '- If the context is incomplete, say what is missing instead of guessing.'."\n".
             '- Do not claim to submit approvals, checkpoints, or rejections on behalf of the user.'."\n".
             '- Do not mention model limitations unless directly relevant.'."\n".

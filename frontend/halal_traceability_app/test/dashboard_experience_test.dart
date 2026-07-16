@@ -1,0 +1,145 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:halal_traceability_app/screens/dashboards/widgets/dashboard_widgets.dart';
+import 'package:halal_traceability_app/services/role_assistant_session_controller.dart';
+import 'package:halal_traceability_app/widgets/role_assistant_sheet.dart';
+
+void main() {
+  tearDown(RoleAssistantSessionController.clearAll);
+
+  testWidgets('bottom navigation exposes reachable role workspaces',
+      (tester) async {
+    var selectedIndex = 0;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: StatefulBuilder(
+          builder: (context, setState) => Scaffold(
+            body: Text('Selected $selectedIndex'),
+            bottomNavigationBar: RoleBottomNavigation(
+              selectedIndex: selectedIndex,
+              accentColor: Colors.green,
+              onDestinationSelected: (index) {
+                setState(() => selectedIndex = index);
+              },
+              items: const [
+                DashboardNavItem(
+                  icon: Icons.inventory_2_outlined,
+                  selectedIcon: Icons.inventory_2,
+                  label: 'Batches',
+                ),
+                DashboardNavItem(
+                  icon: Icons.add_circle_outline,
+                  selectedIcon: Icons.add_circle,
+                  label: 'Create',
+                ),
+                DashboardNavItem(
+                  icon: Icons.analytics_outlined,
+                  selectedIcon: Icons.analytics,
+                  label: 'Reports',
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    expect(
+        find.bySemanticsLabel('Primary workspace navigation'), findsOneWidget);
+    await tester.tap(find.text('Create'));
+    await tester.pump();
+
+    expect(find.text('Selected 1'), findsOneWidget);
+  });
+
+  testWidgets('operational confirmation requires an explicit decision',
+      (tester) async {
+    bool? result;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => FilledButton(
+              onPressed: () async {
+                result = await showOperationalConfirmation(
+                  context,
+                  title: 'Confirm checkpoint',
+                  message: 'Review this operation.',
+                  confirmLabel: 'Submit checkpoint',
+                  details: const {
+                    'Batch': 'B-TEST-001',
+                    'Temperature': '-18.0°C',
+                  },
+                );
+              },
+              child: const Text('Open'),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    expect(find.text('B-TEST-001'), findsOneWidget);
+
+    await tester.tap(find.text('Submit checkpoint'));
+    await tester.pumpAndSettle();
+    expect(result, isTrue);
+  });
+
+  testWidgets('assistant conversation remains when the current page changes',
+      (tester) async {
+    Widget buildSheet(String screen) {
+      return MaterialApp(
+        home: Scaffold(
+          body: RoleAssistantSheet(
+            role: 'processor',
+            screen: screen,
+            title: 'Processor Assistant',
+            accentColor: Colors.green,
+            contextBuilder: () => const {},
+            showCloseButton: false,
+          ),
+        ),
+      );
+    }
+
+    await tester.pumpWidget(buildSheet('processor.inventory'));
+    expect(find.text('Current focus: batch inventory'), findsOneWidget);
+    final session = RoleAssistantSessionController.forRole('processor');
+    final welcome = session.messages.single.content;
+
+    await tester.pumpWidget(buildSheet('processor.reports'));
+    await tester.pump();
+
+    expect(find.text('Current focus: reports and manifests'), findsOneWidget);
+    expect(session.messages.single.content, welcome);
+    expect(find.text(welcome), findsOneWidget);
+  });
+
+  testWidgets('shared dashboard motion stops when reduced motion is enabled',
+      (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: MediaQuery(
+          data: MediaQueryData(disableAnimations: true),
+          child: Scaffold(
+            body: Column(
+              children: [
+                PulseWidget(child: Text('Scanner ready')),
+                Expanded(child: ShimmerLoader(itemCount: 2)),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.text('Scanner ready'), findsOneWidget);
+    expect(tester.hasRunningAnimations, isFalse);
+  });
+}

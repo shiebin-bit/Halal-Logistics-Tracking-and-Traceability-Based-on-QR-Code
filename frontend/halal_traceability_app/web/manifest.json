@@ -1,11 +1,11 @@
 {
-    "name": "halal_traceability_app",
-    "short_name": "halal_traceability_app",
+    "name": "HalalTrack",
+    "short_name": "HalalTrack",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",
     "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "description": "Halal logistics tracking and traceability.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

@@ -645,8 +645,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
             StaggeredListItem(
               index: 3,
               child: const SectionTitle(
-                  title: "Reporting Snapshot",
-                  accentColor: Color(0xFF6C63FF)),
+                  title: "Reporting Snapshot", accentColor: Color(0xFF6C63FF)),
             ),
             const SizedBox(height: 12),
             StaggeredListItem(
@@ -922,14 +921,18 @@ class _AdminDashboardState extends State<AdminDashboard> {
                   runSpacing: 8,
                   children: [
                     _buildApprovalStatusChip(
-                      label:
-                          (user['registration_status'] ?? 'pending').toString().toUpperCase(),
-                      color: (user['registration_status'] ?? 'pending') == 'rejected'
+                      label: (user['registration_status'] ?? 'pending')
+                          .toString()
+                          .toUpperCase(),
+                      color: (user['registration_status'] ?? 'pending') ==
+                              'rejected'
                           ? const Color(0xFFC62828)
-                          : (user['registration_status'] ?? 'pending') == 'approved'
+                          : (user['registration_status'] ?? 'pending') ==
+                                  'approved'
                               ? const Color(0xFF2E7D32)
                               : const Color(0xFFEF6C00),
-                      icon: (user['registration_status'] ?? 'pending') == 'approved'
+                      icon: (user['registration_status'] ?? 'pending') ==
+                              'approved'
                           ? Icons.verified_rounded
                           : Icons.pending_actions_rounded,
                     ),
@@ -999,8 +1002,8 @@ class _AdminDashboardState extends State<AdminDashboard> {
                       Icon(Icons.search_rounded, color: Colors.grey[400]),
                   suffixIcon: _searchController.text.isNotEmpty
                       ? IconButton(
-                          icon:
-                              Icon(Icons.clear_rounded, color: Colors.grey[400]),
+                          icon: Icon(Icons.clear_rounded,
+                              color: Colors.grey[400]),
                           onPressed: () {
                             _searchController.clear();
                             _onSearchChanged('');
@@ -1070,7 +1073,8 @@ class _AdminDashboardState extends State<AdminDashboard> {
                     _buildBatchOversightSummary(
                       label: 'Filter',
                       value: _batchStatusFilters.firstWhere(
-                        (filter) => filter['value'] == _selectedBatchStatusFilter,
+                        (filter) =>
+                            filter['value'] == _selectedBatchStatusFilter,
                         orElse: () => const {'label': 'All', 'value': 'all'},
                       )['label']!,
                     ),
@@ -1527,7 +1531,8 @@ class _AdminBatchDetailScreenState extends State<AdminBatchDetailScreen> {
     if (_batchData == null || _isRevoking) return;
     if ((_batchData!['qr_revoked_at'] ?? '').toString().isNotEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('This certificate has already been revoked.')),
+        const SnackBar(
+            content: Text('This certificate has already been revoked.')),
       );
       return;
     }
@@ -1536,7 +1541,8 @@ class _AdminBatchDetailScreenState extends State<AdminBatchDetailScreen> {
     try {
       final token = await AuthSessionService.getToken();
       final response = await http.post(
-        Uri.parse('$baseUrl/admin/batches/${widget.batchId}/revoke-certificate'),
+        Uri.parse(
+            '$baseUrl/admin/batches/${widget.batchId}/revoke-certificate'),
         headers: {
           'Authorization': 'Bearer $token',
           'Accept': 'application/json',
@@ -1566,7 +1572,8 @@ class _AdminBatchDetailScreenState extends State<AdminBatchDetailScreen> {
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Connection error while revoking certificate.')),
+        const SnackBar(
+            content: Text('Connection error while revoking certificate.')),
       );
     } finally {
       if (mounted) setState(() => _isRevoking = false);
@@ -1764,8 +1771,9 @@ class _AdminBatchDetailScreenState extends State<AdminBatchDetailScreen> {
             SizedBox(
               width: double.infinity,
               child: ElevatedButton.icon(
-                onPressed:
-                    _isRevoking || _isCertificateRevoked ? null : _revokeCertificate,
+                onPressed: _isRevoking || _isCertificateRevoked
+                    ? null
+                    : _revokeCertificate,
                 icon: _isRevoking
                     ? const SizedBox(
                         width: 16,
@@ -1815,8 +1823,8 @@ class _AdminBatchDetailScreenState extends State<AdminBatchDetailScreen> {
           const Divider(height: 24),
           _buildDetailRow("QR Status", _qrStatusLabel()),
           const Divider(height: 24),
-          _buildDetailRow(
-              "Halal Status", (_batchData!['halal_status'] ?? 'unknown').toString()),
+          _buildDetailRow("Halal Status",
+              (_batchData!['halal_status'] ?? 'unknown').toString()),
           const Divider(height: 24),
           _buildDetailRow("Origin Farm", _batchData!['origin_farm']),
           const Divider(height: 24),
@@ -1833,7 +1841,8 @@ class _AdminBatchDetailScreenState extends State<AdminBatchDetailScreen> {
       children: [
         Expanded(
           flex: 3,
-          child: Text(label, style: TextStyle(color: Colors.grey[600], fontSize: 13)),
+          child: Text(label,
+              style: TextStyle(color: Colors.grey[600], fontSize: 13)),
         ),
         const SizedBox(width: 16),
         Expanded(
@@ -1858,14 +1867,15 @@ class _AdminBatchDetailScreenState extends State<AdminBatchDetailScreen> {
     }
 
     final createdAt = (_batchData!['created_at'] ?? '').toString();
-    final validUntil = (_batchData!['certificate_valid_until'] ?? '').toString();
+    final validUntil =
+        (_batchData!['certificate_valid_until'] ?? '').toString();
     final qrGeneratedAt = (_batchData!['qr_generated_at'] ?? '').toString();
     final qrRevokedAt = (_batchData!['qr_revoked_at'] ?? '').toString();
 
     events.add({
       'title': 'Certificate Snapshot Attached',
-      'detail': (_batchData!['certificate_no'] ?? 'No certificate number')
-          .toString(),
+      'detail':
+          (_batchData!['certificate_no'] ?? 'No certificate number').toString(),
       'date': _formatGovernanceDate(createdAt),
       'icon': Icons.assignment_turned_in_rounded,
       'color': const Color(0xFF6C63FF),
@@ -1929,7 +1939,8 @@ class _AdminBatchDetailScreenState extends State<AdminBatchDetailScreen> {
                       width: 42,
                       height: 42,
                       decoration: BoxDecoration(
-                        color: (event['color'] as Color).withValues(alpha: 0.12),
+                        color:
+                            (event['color'] as Color).withValues(alpha: 0.12),
                         borderRadius: BorderRadius.circular(14),
                       ),
                       child: Icon(
@@ -2065,7 +2076,8 @@ class _AdminBatchDetailScreenState extends State<AdminBatchDetailScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(cp['location_name'],
-                            style: const TextStyle(fontWeight: FontWeight.bold)),
+                            style:
+                                const TextStyle(fontWeight: FontWeight.bold)),
                         const SizedBox(height: 4),
                         Text(
                             "${cp['action_type'].toString().toUpperCase()} • Temp: ${cp['temperature']}°C",

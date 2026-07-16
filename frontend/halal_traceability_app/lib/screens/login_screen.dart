@@ -624,7 +624,6 @@ class _LoginScreenState extends State<LoginScreen> {
                   const SizedBox(height: 40),
 
                   Container(
-                    // 1. REMOVE PADDING: Set to zero so image touches the edge
                     padding: EdgeInsets.zero,
                     decoration: BoxDecoration(
                       color: Colors.white,
@@ -639,22 +638,16 @@ class _LoginScreenState extends State<LoginScreen> {
                     ),
                     child: ClipOval(
                       child: SizedBox(
-                        // 2. INCREASE SIZE: Bump from 80 to 130
-                        height: 160,
-                        width: 160,
-                        // 3. FORCE ZOOM: Scale zooms in to crop out white space/transparency
-                        child: Transform.scale(
-                          scale:
-                              1.2, // Try 1.2, 1.3, or 1.5 until it fits perfectly
-                          child: Image.asset(
-                            'assets/images/logo.png',
-                            fit: BoxFit
-                                .cover, // Forces image to fill the available space
-                            errorBuilder: (c, o, s) => const Icon(
-                              Icons.shield,
-                              size: 60,
-                              color: Color(0xFF1B5E20),
-                            ),
+                        height: 112,
+                        width: 112,
+                        child: Image.asset(
+                          'assets/images/logo.png',
+                          fit: BoxFit.cover,
+                          semanticLabel: 'HalalTrack logo',
+                          errorBuilder: (c, o, s) => const Icon(
+                            Icons.shield,
+                            size: 52,
+                            color: Color(0xFF1B5E20),
                           ),
                         ),
                       ),
@@ -662,7 +655,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   ),
                   const SizedBox(height: 20),
                   const Text(
-                    "Halal Logistics Portal",
+                    "HalalTrack",
                     style: TextStyle(
                       fontSize: 26,
                       color: Colors.white,
@@ -883,16 +876,16 @@ class _LoginScreenState extends State<LoginScreen> {
                         "New to the network? ",
                         style: TextStyle(color: Colors.white70),
                       ),
-                      GestureDetector(
-                        onTap: () => Navigator.pushNamed(context, '/register'),
+                      TextButton(
+                        onPressed: () =>
+                            Navigator.pushNamed(context, '/register'),
+                        style: TextButton.styleFrom(
+                          foregroundColor: Colors.white,
+                          minimumSize: const Size(48, 48),
+                        ),
                         child: const Text(
                           "Apply Here",
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontWeight: FontWeight.bold,
-                            decoration: TextDecoration.underline,
-                            decorationColor: Colors.white,
-                          ),
+                          style: TextStyle(fontWeight: FontWeight.bold),
                         ),
                       ),
                     ],

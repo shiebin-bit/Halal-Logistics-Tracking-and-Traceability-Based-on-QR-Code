@@ -10,6 +10,7 @@ class RoleAssistantPage extends StatelessWidget {
     required this.title,
     required this.accentColor,
     required this.contextBuilder,
+    this.activeEntityBuilder,
   });
 
   final String role;
@@ -17,6 +18,7 @@ class RoleAssistantPage extends StatelessWidget {
   final String title;
   final Color accentColor;
   final Map<String, dynamic> Function() contextBuilder;
+  final Map<String, dynamic>? Function()? activeEntityBuilder;
 
   @override
   Widget build(BuildContext context) {
@@ -33,6 +35,7 @@ class RoleAssistantPage extends StatelessWidget {
         title: title,
         accentColor: accentColor,
         contextBuilder: contextBuilder,
+        activeEntityBuilder: activeEntityBuilder,
         showCloseButton: false,
       ),
     );

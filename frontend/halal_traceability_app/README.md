@@ -16,7 +16,10 @@ This app is used by `admin`, `processor`, `logistics`, `retailer`, and public `c
 - refreshed processor, logistics, and retailer dashboard layouts for the FYP exhibition demo
 - processor inventory scrolling support for longer demo batch lists
 - lightweight admin reporting widgets and logistics detail timeline polish for demo use
-- drawer-based Gemini operational assistant for `processor`, `logistics`, and `retailer`
+- bottom navigation for processor, logistics, and retailer operational workspaces
+- session-scoped, cross-page Gemini operational assistant with authorized server-side data sources
+- review dialogs for checkpoint, incident, acceptance, and rejection submissions
+- retry, pull-to-refresh, last-updated, accessibility, and reduced-motion support in shared dashboard components
 - biometric login activation from the login screen after one successful password login
 - profile image and document-related UI flows
 
@@ -55,13 +58,13 @@ Override it when needed:
 flutter run --dart-define=API_ORIGIN=https://api.example.com
 ```
 
-Stable public origin retained during the Cloudflare Tunnel to Google Compute Engine cutover:
+Stable production origin served from Google Compute Engine through Cloudflare DNS-only:
 
 ```powershell
 flutter run --dart-define=API_ORIGIN=https://halaltrack.shiebindev.com
 ```
 
-For a phone APK that connects to the public tunnel/domain, build with:
+For a phone APK that connects to the production domain, build with:
 
 ```powershell
 flutter build apk --release --dart-define=API_ORIGIN=https://halaltrack.shiebindev.com
@@ -105,8 +108,9 @@ lib/
 - Public consumer traceability does not require login.
 - The current shipment map uses OpenStreetMap tiles and stored checkpoint coordinates.
 - The current map is not continuous background GPS streaming; it updates when checkpoints are recorded.
-- The role assistant is not a direct frontend Gemini integration; it sends role and dashboard context to the backend AI proxy.
-- The current assistant reads the current dashboard workspace plus a backend-generated monthly summary, not the entire database.
+- The role assistant is not a direct frontend Gemini integration. The backend derives the authenticated role and builds authorized context from batches, routes, incoming shipments, inventory, checkpoints, and monthly summaries.
+- Unsaved form context is allowlisted by the backend. Assistant responses are read-only and include source labels plus a refresh timestamp.
+- Assistant conversation is kept only in memory for the current login session, survives page changes, and is cleared by New Chat, logout, or app-process termination.
 - Email delivery is handled by the Laravel backend SMTP configuration, not by the Flutter app.
 - If the backend container was rebuilt after assistant changes, restart the app session so the live API route and UI state stay aligned.
 - Logistics route detail cards now truncate long checkpoint labels cleanly on smaller mobile screens.

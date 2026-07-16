@@ -49,6 +49,30 @@ Instead of treating traceability as a static record, the platform captures actua
 | `retailer` | receive assigned shipments, accept or reject delivery handoff |
 | `consumer` | verify public batch traceability without login |
 
+## Mobile Experience
+
+The Android app keeps each operational role focused on its most-used workspaces:
+
+| Role | Bottom navigation |
+| --- | --- |
+| `processor` | Batches, Create, Reports |
+| `logistics` | Routes, Scan, Incidents |
+| `retailer` | Incoming, Receive, Inventory, Reports |
+
+Profile settings, the role AI Assistant, and secure logout are available from the account menu. The Assistant is also available from the AppBar on the three operational dashboards and supported batch or route detail screens.
+
+Checkpoint submission, retailer acceptance or rejection, and incident reporting show a review dialog before data is sent. List workspaces use explicit loading, empty, unavailable, retry, pull-to-refresh, and last-updated states; failed API calls do not substitute demo records.
+
+### AI Assistant data boundary
+
+The Assistant is read-only. It can summarize authorized batches, routes, incoming shipments, inventory, checkpoints, current-month activity, and allowlisted unsaved form fields. It cannot submit checkpoints, accept or reject deliveries, change forms, approve accounts, or modify database records.
+
+- Laravel derives the role from the authenticated Sanctum user; a client-supplied role is ignored.
+- Server-side context queries use the same role ownership boundaries as the operational API and return at most 20 recent records plus an authorized active batch when applicable.
+- Responses include source labels and a refresh timestamp so the Flutter UI can show which operational context was used.
+- Conversation history is kept only in the running authenticated app session, across supported pages. It is cleared by **New Chat**, secure logout, or app-process termination and is not stored in MariaDB.
+- The client sends at most 12 recent messages to the backend and displays at most 30 messages in the current session.
+
 ## Stack
 
 ### Backend
@@ -139,8 +163,11 @@ Implemented:
 - frozen-product temperature handling that avoids false alerts for normal cold-chain readings such as around `-18°C`
 - legacy hash-only QR records are normalized into signed scan payloads for scanner compatibility
 - lightweight admin reporting and certificate governance views
-- drawer-based Gemini role assistant for `processor`, `logistics`, and `retailer`
-- current-screen plus current-month AI context summaries through the backend proxy
+- session-scoped Gemini role assistant for `processor`, `logistics`, and `retailer`
+- authenticated cross-page AI context with source labels, active-record lookup, and current-month summaries through the backend proxy
+- persistent bottom navigation for the processor, logistics, and retailer operational workspaces
+- confirmation summaries for checkpoint, receiving, rejection, and incident submissions
+- consistent retry, refresh, last-updated, accessibility semantics, and reduced-motion behavior across shared dashboard components
 - Brevo SMTP configuration and live email smoke test
 - stable public API domain for phone and presentation testing
 - hardened backend Docker image build that excludes `.env`, logs, cache, and uploaded runtime files
@@ -260,6 +287,8 @@ Current local validation completed in this repository:
 - retailer manifest PDF access is covered by backend tests
 - live Docker backend, database, and seeded role flows have been smoke-tested successfully
 - live Gemini assistant proxy flow has been smoke-tested successfully
+- assistant authorization tests cover authenticated-role derivation, source metadata, allowlisted form context, and cross-account batch isolation
+- Flutter widget tests cover role bottom navigation, operational confirmation, and in-session Assistant continuity across pages
 - live Brevo SMTP delivery has been smoke-tested successfully
 
 Business logic status:

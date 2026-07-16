@@ -15,6 +15,7 @@ import '../../config.dart';
 import '../../services/auth_session_service.dart';
 import '../../services/profile_image_service.dart';
 import '../../services/role_assistant_context_builder.dart';
+import '../../services/role_assistant_session_controller.dart';
 import '../../widgets/role_assistant_page.dart';
 import 'widgets/dashboard_widgets.dart';
 
@@ -79,6 +80,8 @@ class _ProcessorDashboardState extends State<ProcessorDashboard> {
   final int _itemsPerPage = 5;
   List<dynamic> _apiBatches = [];
   bool _isLoadingInventory = true;
+  String? _inventoryError;
+  DateTime? _inventoryUpdatedAt;
   int _profileImageVersion = DateTime.now().millisecondsSinceEpoch;
 
   @override
@@ -197,7 +200,6 @@ class _ProcessorDashboardState extends State<ProcessorDashboard> {
   }
 
   void _openAssistantPage() {
-    Navigator.pop(context);
     Navigator.push(
       context,
       MaterialPageRoute(
@@ -207,13 +209,48 @@ class _ProcessorDashboardState extends State<ProcessorDashboard> {
           title: 'Processor Assistant',
           accentColor: const Color(0xFF1B5E20),
           contextBuilder: _assistantContext,
+          activeEntityBuilder: () {
+            final batchId = _batchIdController.text.trim();
+            return batchId.isEmpty
+                ? null
+                : {'type': 'batch', 'batch_id': batchId};
+          },
         ),
       ),
     );
   }
 
+  Future<void> _openProfile() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => ProfileScreen(
+          userData: _userData,
+          onProfileUpdate: _fetchProfile,
+        ),
+      ),
+    );
+  }
+
+  void _handleAccountAction(DashboardAccountAction action) {
+    switch (action) {
+      case DashboardAccountAction.profile:
+        _openProfile();
+        return;
+      case DashboardAccountAction.assistant:
+        _openAssistantPage();
+        return;
+      case DashboardAccountAction.logout:
+        _logout();
+        return;
+    }
+  }
+
   Future<void> _fetchInventory() async {
-    setState(() => _isLoadingInventory = true);
+    setState(() {
+      _isLoadingInventory = true;
+      _inventoryError = null;
+    });
     try {
       final token = await _getToken();
       final response = await http.get(
@@ -229,15 +266,23 @@ class _ProcessorDashboardState extends State<ProcessorDashboard> {
         setState(() {
           _apiBatches = data['data'] ?? [];
           _isLoadingInventory = false;
+          _inventoryUpdatedAt = DateTime.now();
         });
       } else {
-        setState(() => _isLoadingInventory = false);
+        setState(() {
+          _isLoadingInventory = false;
+          _inventoryError = 'Unable to load batch inventory. Please try again.';
+        });
         if (response.statusCode == 401) {
           _logout(preserveBiometricSession: false);
         }
       }
     } catch (e) {
-      setState(() => _isLoadingInventory = false);
+      if (!mounted) return;
+      setState(() {
+        _isLoadingInventory = false;
+        _inventoryError = 'Connection error while loading batch inventory.';
+      });
     }
   }
 
@@ -402,6 +447,7 @@ class _ProcessorDashboardState extends State<ProcessorDashboard> {
   }
 
   Future<void> _logout({bool preserveBiometricSession = true}) async {
+    RoleAssistantSessionController.clearAll();
     await AuthSessionService.clearAuthSession(
       preserveBiometricSession: preserveBiometricSession,
     );
@@ -500,204 +546,18 @@ class _ProcessorDashboardState extends State<ProcessorDashboard> {
     super.dispose();
   }
 
-  // --- REDESIGNED UI BUILDERS ---
-
-  Widget _buildDrawer() {
-    final drawerImageUrl = ProfileImageService.buildUrl(
-      _userData['profile_image'],
-      version: _profileImageVersion,
-    );
-    final ImageProvider? drawerImage =
-        drawerImageUrl != null ? NetworkImage(drawerImageUrl) : null;
-
-    String companyReg =
-        _userData['processor_profile']?['company_reg_no'] ?? 'Pending';
-
-    return Drawer(
-      child: Container(
-        color: const Color(0xFFF8F9FA),
-        child: Column(
-          children: [
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.only(
-                  top: 60, bottom: 24, left: 24, right: 24),
-              decoration: const BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: [
-                    Color(0xFF1B5E20),
-                    Color(0xFF2E7D32),
-                    Color(0xFF43A047)
-                  ],
-                ),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  CircleAvatar(
-                    radius: 32,
-                    backgroundColor: Colors.white.withValues(alpha: 0.2),
-                    backgroundImage: drawerImage,
-                    onBackgroundImageError: drawerImage != null
-                        ? (e, s) => debugPrint('Drawer image load error: $e')
-                        : null,
-                    child: drawerImage == null
-                        ? const Text("AP",
-                            style: TextStyle(
-                                fontSize: 22,
-                                fontWeight: FontWeight.w700,
-                                color: Colors.white))
-                        : null,
-                  ),
-                  const SizedBox(height: 14),
-                  Text(_userData['name'] ?? "Loading...",
-                      style: const TextStyle(
-                          fontWeight: FontWeight.w700,
-                          fontSize: 18,
-                          color: Colors.white)),
-                  const SizedBox(height: 4),
-                  Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.15),
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: Text("Reg: $companyReg",
-                        style: TextStyle(
-                            color: Colors.white.withValues(alpha: 0.9),
-                            fontSize: 12)),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 8),
-            _buildDrawerItem(Icons.list_alt_rounded, "Batch Inventory", 0),
-            _buildDrawerItem(
-                Icons.add_circle_outline_rounded, "Create New Batch", 1),
-            _buildDrawerItem(
-                Icons.analytics_outlined, "Reports & Manifests", 2),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Divider(color: Colors.grey[200]),
-            ),
-            ListTile(
-              contentPadding: const EdgeInsets.symmetric(horizontal: 24),
-              leading: Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: Colors.grey[100],
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Icon(Icons.person_rounded,
-                    color: Colors.grey[600], size: 22),
-              ),
-              title: Text("Profile Settings",
-                  style: TextStyle(
-                      fontWeight: FontWeight.w500, color: Colors.grey[700])),
-              onTap: () {
-                Navigator.pop(context);
-                Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                        builder: (context) => ProfileScreen(
-                            userData: _userData,
-                            onProfileUpdate: _fetchProfile)));
-              },
-            ),
-            ListTile(
-              contentPadding: const EdgeInsets.symmetric(horizontal: 24),
-              leading: Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF1B5E20).withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: const Icon(
-                  Icons.auto_awesome_rounded,
-                  color: Color(0xFF1B5E20),
-                  size: 22,
-                ),
-              ),
-              title: const Text(
-                "AI Assistant",
-                style: TextStyle(
-                  fontWeight: FontWeight.w600,
-                  color: Color(0xFF1B5E20),
-                ),
-              ),
-              subtitle: Text(
-                "Ask about this current workspace",
-                style: TextStyle(color: Colors.grey[500], fontSize: 12),
-              ),
-              onTap: _openAssistantPage,
-            ),
-            const Spacer(),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Divider(color: Colors.grey[200]),
-            ),
-            ListTile(
-              contentPadding: const EdgeInsets.symmetric(horizontal: 24),
-              leading: Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: Colors.red.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: const Icon(Icons.logout_rounded,
-                    color: Colors.red, size: 20),
-              ),
-              title: const Text("Secure Logout",
-                  style: TextStyle(
-                      color: Colors.red, fontWeight: FontWeight.w600)),
-              onTap: () => _logout(),
-            ),
-            const SizedBox(height: 24),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildDrawerItem(IconData icon, String title, int index) {
-    final isSelected = _selectedIndex == index;
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
-      child: ListTile(
-        leading: Container(
-          padding: const EdgeInsets.all(8),
-          decoration: BoxDecoration(
-            color: isSelected
-                ? const Color(0xFF1B5E20).withValues(alpha: 0.1)
-                : Colors.transparent,
-            borderRadius: BorderRadius.circular(10),
-          ),
-          child: Icon(icon,
-              color: isSelected ? const Color(0xFF1B5E20) : Colors.grey[600],
-              size: 22),
-        ),
-        title: Text(title,
-            style: TextStyle(
-                fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-                color:
-                    isSelected ? const Color(0xFF1B5E20) : Colors.grey[700])),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-        selected: isSelected,
-        selectedTileColor: const Color(0xFF1B5E20).withValues(alpha: 0.04),
-        onTap: () {
-          setState(() => _selectedIndex = index);
-          Navigator.pop(context);
-        },
-      ),
-    );
-  }
-
   Widget _buildInventoryView() {
     if (_isLoadingInventory && _apiBatches.isEmpty) {
       return const ShimmerLoader(itemCount: 5);
+    }
+
+    if (_inventoryError != null && _apiBatches.isEmpty) {
+      return OperationalStateCard(
+        icon: Icons.cloud_off_rounded,
+        title: 'Inventory unavailable',
+        message: _inventoryError!,
+        onRetry: _fetchInventory,
+      );
     }
 
     if (_apiBatches.isEmpty) {
@@ -774,6 +634,11 @@ class _ProcessorDashboardState extends State<ProcessorDashboard> {
             ),
           ),
           const SizedBox(height: 20),
+          Align(
+            alignment: Alignment.centerRight,
+            child: DataFreshnessLabel(updatedAt: _inventoryUpdatedAt),
+          ),
+          const SizedBox(height: 12),
           // Stats row
           StaggeredListItem(
             index: 1,
@@ -1555,7 +1420,7 @@ class _ProcessorDashboardState extends State<ProcessorDashboard> {
 
   @override
   Widget build(BuildContext context) {
-    final titles = ["Dashboard", "Create Batch", "Reports"];
+    final titles = ["Batches", "Create Batch", "Reports"];
 
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -1566,8 +1431,13 @@ class _ProcessorDashboardState extends State<ProcessorDashboard> {
           Color(0xFF2E7D32),
           Color(0xFF43A047),
         ],
+        actions: [
+          DashboardAppBarActions(
+            onAssistant: _openAssistantPage,
+            onSelected: _handleAccountAction,
+          ),
+        ],
       ),
-      drawer: _buildDrawer(),
       body: GradientBackground(
         colors: GradientBackground.processor,
         child: AnimatedViewSwitcher(
@@ -1580,6 +1450,29 @@ class _ProcessorDashboardState extends State<ProcessorDashboard> {
                     : _buildReportsView(),
           ),
         ),
+      ),
+      bottomNavigationBar: RoleBottomNavigation(
+        selectedIndex: _selectedIndex,
+        accentColor: const Color(0xFF1B5E20),
+        onDestinationSelected: (index) =>
+            setState(() => _selectedIndex = index),
+        items: const [
+          DashboardNavItem(
+            icon: Icons.inventory_2_outlined,
+            selectedIcon: Icons.inventory_2_rounded,
+            label: 'Batches',
+          ),
+          DashboardNavItem(
+            icon: Icons.add_circle_outline_rounded,
+            selectedIcon: Icons.add_circle_rounded,
+            label: 'Create',
+          ),
+          DashboardNavItem(
+            icon: Icons.analytics_outlined,
+            selectedIcon: Icons.analytics_rounded,
+            label: 'Reports',
+          ),
+        ],
       ),
     );
   }
@@ -1598,6 +1491,28 @@ class BatchDetailScreen extends StatefulWidget {
 class _BatchDetailScreenState extends State<BatchDetailScreen> {
   late String _status;
   bool _isUpdating = false;
+
+  void _openAssistant() {
+    final batchId = widget.batchData['batch_id']?.toString();
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => RoleAssistantPage(
+          role: 'processor',
+          screen: 'processor.batch_detail',
+          title: 'Processor Assistant',
+          accentColor: const Color(0xFF1B5E20),
+          contextBuilder: () =>
+              RoleAssistantContextBuilder.processorBatchDetail(
+            batchData: widget.batchData,
+            status: _status,
+          ),
+          activeEntityBuilder: () =>
+              batchId == null ? null : {'type': 'batch', 'batch_id': batchId},
+        ),
+      ),
+    );
+  }
 
   @override
   void initState() {
@@ -1656,6 +1571,15 @@ class _BatchDetailScreenState extends State<BatchDetailScreen> {
         title: Text("Batch ${widget.batchData['batch_id'] ?? 'Details'}"),
         backgroundColor: const Color(0xFF1B5E20),
         foregroundColor: Colors.white,
+        actions: [
+          Tooltip(
+            message: 'Ask AI about this batch',
+            child: IconButton(
+              onPressed: _openAssistant,
+              icon: const Icon(Icons.auto_awesome_rounded),
+            ),
+          ),
+        ],
       ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(20),

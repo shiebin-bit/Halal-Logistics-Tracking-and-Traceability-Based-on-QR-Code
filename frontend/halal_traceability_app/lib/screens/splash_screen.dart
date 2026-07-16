@@ -36,8 +36,6 @@ class _SplashScreenState extends State<SplashScreen>
       end: 1.0,
     ).animate(CurvedAnimation(parent: _controller, curve: Curves.elasticOut));
 
-
-
     _controller.forward();
     _checkLoginStatus();
   }
@@ -88,7 +86,6 @@ class _SplashScreenState extends State<SplashScreen>
         width: double.infinity,
         height: double.infinity,
         decoration: const BoxDecoration(
-
           gradient: LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
@@ -116,7 +113,6 @@ class _SplashScreenState extends State<SplashScreen>
                         child: Container(
                           height: 160,
                           width: 160,
-
                           decoration: BoxDecoration(
                             color: Colors.white,
                             shape: BoxShape.circle,
@@ -128,7 +124,6 @@ class _SplashScreenState extends State<SplashScreen>
                               ),
                             ],
                           ),
-
                           padding: const EdgeInsets.all(4),
                           child: Image.asset(
                             'assets/images/logo.png',
